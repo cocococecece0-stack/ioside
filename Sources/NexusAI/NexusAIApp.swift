@@ -8,7 +8,6 @@ struct NexusAIApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(workspace)
-                .preferredColorScheme(.dark)
         }
     }
 }

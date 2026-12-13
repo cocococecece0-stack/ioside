@@ -16,7 +16,7 @@ final class WorkspaceStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testWorkspaceReadsImportedFileAndRejectsOutsideWrite() throws {
+    func testWorkspaceReadsImportedFileAndRejectsOutsideWrite() async throws {
         let manager = FileManager.default
         let source = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: source, withIntermediateDirectories: true)
@@ -26,6 +26,11 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let workspace = WorkspaceStore()
         workspace.importFolder(from: source)
+        let deadline = Date().addingTimeInterval(10)
+        while workspace.isImporting && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(workspace.isImporting, "Folder import did not finish within 10 seconds")
         let importedRoot = try XCTUnwrap(workspace.projectURL)
         defer { try? manager.removeItem(at: importedRoot) }
         let importedFile = importedRoot.appendingPathComponent("hello.txt")

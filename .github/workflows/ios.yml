@@ -19,7 +19,7 @@ jobs:
       - name: Build for simulator
         run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Run unit tests
-        run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO test
+        run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'platform=iOS Simulator,name=iPhone 11' CODE_SIGNING_ALLOWED=NO test
       - name: Build unsigned device app
         run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/NexusAI-DerivedData" CODE_SIGNING_ALLOWED=NO build
       - name: Package unsigned IPA

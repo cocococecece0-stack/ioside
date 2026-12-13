@@ -64,15 +64,15 @@ struct ChatView: View {
                         .accessibilityLabel("Send message")
                 }.padding()
             }
-            .background(Color(red: 0.035, green: 0.045, blue: 0.075))
+            .background(Color(uiColor: .systemBackground))
             .navigationTitle("AI Chat")
         }
     }
 
     private func bubble(_ text: String, isAssistant: Bool) -> some View {
         Text(text).textSelection(.enabled).padding(13)
-            .background(isAssistant ? .white.opacity(0.08) : .cyan.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
-            .frame(maxWidth: 310, alignment: isAssistant ? .leading : .trailing)
+            .background(isAssistant ? Color.secondary.opacity(0.12) : Color.cyan.opacity(0.2), in: RoundedRectangle(cornerRadius: 16))
+            .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.82, 520) }
     }
 
     @MainActor
@@ -120,17 +120,17 @@ struct HomeView: View {
                         Text("A focused workspace for building with AI.").foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(22)
+                    .padding(20)
                     .background(LinearGradient(colors: [Color.indigo.opacity(0.35), Color.cyan.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 24))
 
                     HStack {
                         Label("LOCAL WORKSPACE", systemImage: "folder.badge.gearshape")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                         Spacer()
                         Circle().fill(workspace.projectURL == nil ? .orange : .green).frame(width: 8, height: 8)
                         Text(workspace.projectURL == nil ? "Not open" : "Ready").font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(16).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+                    .padding(16).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
 
                     NavigationLink(destination: WorkspaceView()) {
                         Label("Open project workspace", systemImage: "arrow.up.right.square")
@@ -139,7 +139,7 @@ struct HomeView: View {
                     }.buttonStyle(.plain)
                 }.padding(20)
             }
-            .background(Color(red: 0.035, green: 0.045, blue: 0.075))
+            .background(Color(uiColor: .systemBackground))
             .navigationTitle("Nexus AI")
         }
     }
@@ -153,19 +153,32 @@ struct WorkspaceView: View {
         NavigationStack {
             Group {
                 if workspace.projectURL == nil {
-                    ContentUnavailableView {
-                        Label("No project open", systemImage: "folder.badge.plus")
-                    } description: {
-                        Text("Choose a project folder. NEXUS keeps an editable copy in its private storage.")
-                    } actions: {
-                        Button("Import project folder") { importing = true }.buttonStyle(.borderedProminent)
+                    VStack(spacing: 16) {
+                        Image(systemName: "folder.badge.plus").font(.system(size: 34)).foregroundStyle(.cyan)
+                        Text("Open a project folder").font(.title3.weight(.semibold))
+                        Text("NEXUS makes a private working copy on this iPhone.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button { importing = true } label: {
+                            Label("Choose folder", systemImage: "folder")
+                                .font(.headline).frame(maxWidth: 280).padding(.vertical, 14)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(workspace.isImporting)
+                        if workspace.isImporting { ProgressView("Copying project…").padding(.top, 4) }
                     }
+                    .frame(maxWidth: 360)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(24)
                 } else {
                     List(workspace.files, id: \.self) { url in
                         NavigationLink {
                             FileEditorView(fileURL: url)
                         } label: {
-                            Label(url.lastPathComponent, systemImage: icon(for: url.pathExtension))
+                            Label {
+                                Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                            } icon: {
+                                Image(systemName: icon(for: url.pathExtension))
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -184,7 +197,26 @@ struct WorkspaceView: View {
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
-                if case let .success(urls) = result, let url = urls.first { workspace.importFolder(from: url) }
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else {
+                        workspace.errorMessage = "Files returned no folder. Try choosing the folder again."
+                        return
+                    }
+                    workspace.importFolder(from: url)
+                case .failure(let error):
+                    if (error as NSError).code != CocoaError.userCancelled.rawValue {
+                        workspace.errorMessage = "Files couldn't open that folder: \(error.localizedDescription)"
+                    }
+                }
+            }
+            .alert("Folder import", isPresented: Binding(
+                get: { workspace.errorMessage != nil },
+                set: { if !$0 { workspace.errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { workspace.errorMessage = nil }
+            } message: {
+                Text(workspace.errorMessage ?? "The selected folder could not be opened.")
             }
         }
     }
@@ -214,7 +246,7 @@ struct FileEditorView: View {
                 .padding(8)
             if let status { Text(status).font(.caption).foregroundStyle(.secondary).padding(.bottom, 6) }
         }
-        .background(Color(red: 0.035, green: 0.045, blue: 0.075))
+        .background(Color(uiColor: .systemBackground))
         .navigationTitle(fileURL.lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -278,7 +310,7 @@ struct ProviderView: View {
                 if !message.isEmpty { Section { Text(message).font(.footnote) } }
             }
             .scrollContentBackground(.hidden)
-            .background(Color(red: 0.035, green: 0.045, blue: 0.075))
+            .background(Color(uiColor: .systemBackground))
             .navigationTitle("Providers")
         }
     }
