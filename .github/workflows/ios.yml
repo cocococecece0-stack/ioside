@@ -20,3 +20,23 @@ jobs:
         run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Run unit tests
         run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO test
+      - name: Build unsigned device app
+        run: xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/NexusAI-DerivedData" CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="$RUNNER_TEMP/NexusAI-DerivedData/Build/Products/Release-iphoneos/NexusAI.app"
+          test -d "$app_path"
+          package_root="$RUNNER_TEMP/NexusAI-unsigned"
+          mkdir -p "$package_root/Payload"
+          cp -R "$app_path" "$package_root/Payload/NexusAI.app"
+          (cd "$package_root" && /usr/bin/zip -qry "$RUNNER_TEMP/NexusAI-unsigned.ipa" Payload)
+          /usr/bin/unzip -Z1 "$RUNNER_TEMP/NexusAI-unsigned.ipa" | grep -q '^Payload/NexusAI.app/Info.plist$'
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUSAI-unsigned-IPA
+          path: ${{ runner.temp }}/NexusAI-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

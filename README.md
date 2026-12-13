@@ -12,7 +12,7 @@ xcodegen generate
 xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'platform=iOS Simulator,name=iPhone 16' build
 ```
 
-GitHub Actions generates the Xcode project, builds for iOS Simulator, and runs the unit test target on macOS. This Windows development environment does not have Swift or Xcode; no local iOS build or IPA has been produced.
+GitHub Actions generates the Xcode project on macOS, builds for iOS Simulator, runs the unit test target, and creates an unsigned device `.ipa` artifact. Download `NEXUSAI-unsigned-IPA` from the successful workflow run. It contains `Payload/NexusAI.app`; it is intentionally not signed and must be signed with your Apple Developer identity before installation on iPhone. This Windows development environment does not have Swift or Xcode, so the build must be verified by the GitHub workflow.
 
 ## Current limits
 
