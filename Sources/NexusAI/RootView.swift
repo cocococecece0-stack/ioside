@@ -1,5 +1,3 @@
-import SwiftUI
-
 struct RootView: View {
     var body: some View {
         TabView {
@@ -51,8 +49,15 @@ struct ChatView: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField("Message", text: $draft, axis: .vertical).lineLimit(1...5).padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
                     Button { Task { await send() } } label: {
-                        if sending { ProgressView().tint(.black) } else { Image(systemName: "arrow.up") }
-                            .font(.headline).foregroundStyle(.black).frame(width: 42, height: 42).background(.cyan, in: Circle())
+                        Group {
+                            if sending {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "arrow.up").font(.headline).foregroundStyle(.black)
+                            }
+                        }
+                        .frame(width: 42, height: 42)
+                        .background(.cyan, in: Circle())
                     }.disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel("Send message")
                 }.padding()
@@ -89,7 +94,7 @@ struct ChatView: View {
                 if let lastIndex = messages.indices.last { messages[lastIndex].text += delta }
             }
             if messages.last?.text.isEmpty == true { error = "The model returned no text." }
-        } catch { error = error.localizedDescription }
+        } catch let caughtError { error = caughtError.localizedDescription }
     }
 }
 
