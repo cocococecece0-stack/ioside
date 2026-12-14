@@ -80,9 +80,15 @@ struct CodeTextEditor: UIViewRepresentable {
         @objc private func dismissKeyboard() { textView?.resignFirstResponder() }
 
         private func insert(_ value: String) {
-            guard let view = textView, let range = view.selectedTextRange else { return }
-            view.replaceInputRange(range, withText: value)
-            view.delegate?.textViewDidChange?(view)
+            guard let view = textView else { return }
+            let nsText = (view.text ?? "") as NSString
+            let range = view.selectedRange
+            let clamped = NSRange(location: min(range.location, nsText.length),
+                                  length: min(range.length, max(0, nsText.length - range.location)))
+            let updated = nsText.replacingCharacters(in: clamped, with: value)
+            view.text = updated
+            view.selectedRange = NSRange(location: clamped.location + (value as NSString).length, length: 0)
+            text = updated
         }
     }
 }
