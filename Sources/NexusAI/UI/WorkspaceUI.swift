@@ -235,6 +235,8 @@ struct FileEditorView: View {
     @State private var status = ""
     @State private var showFind = false
     @State private var findText = ""
+    @State private var replaceText = ""
+    @State private var showPreview = false
     @FocusState private var editorFocused: Bool
 
     private var isDirty: Bool { text != original }
@@ -251,16 +253,25 @@ struct FileEditorView: View {
                 }
                 Spacer(minLength: 0)
                 if isDirty { StatusDot(active: false) }
+                Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "pencil" : "eye") }
+                    .accessibilityLabel(showPreview ? "Редактирование" : "Предпросмотр с подсветкой")
                 Button { showFind.toggle() } label: { Image(systemName: "magnifyingglass") }
             }
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(Theme.surface(scheme))
 
             if showFind {
-                HStack {
-                    TextField("Найти в файле", text: $findText).textInputAutocapitalization(.never)
-                    Button("Найти") { findNext() }
-                    Button { showFind = false } label: { Image(systemName: "xmark") }
+                VStack(spacing: 6) {
+                    HStack {
+                        TextField("Найти в файле", text: $findText).textInputAutocapitalization(.never)
+                        Button("Найти") { findNext() }
+                        Button { showFind = false } label: { Image(systemName: "xmark") }
+                    }
+                    HStack {
+                        TextField("Заменить на", text: $replaceText).textInputAutocapitalization(.never)
+                        Button("Заменить") { replaceFirst() }
+                        Button("Все") { replaceAll() }
+                    }
                 }
                 .font(.caption).padding(.horizontal, 14).padding(.vertical, 7)
                 .background(Theme.surface2(scheme))
@@ -282,15 +293,17 @@ struct FileEditorView: View {
                     .padding(.top, 8)
                     .background(Theme.surface2(scheme))
 
-                    TextEditor(text: $text)
-                        .font(.system(size: 13, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .focused($editorFocused)
-                        .padding(.leading, 8)
-                        .padding(.top, 5)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Theme.background(scheme))
-                        .accessibilityLabel("Редактор кода")
+                    if showPreview {
+                        HighlightedCodeView(text: text, spec: languageSpec)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Theme.background(scheme))
+                    } else {
+                        CodeTextEditor(text: $text)
+                            .padding(.leading, 4)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Theme.background(scheme))
+                            .accessibilityLabel("Редактор кода")
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
@@ -298,9 +311,13 @@ struct FileEditorView: View {
             HStack(spacing: 12) {
                 Text("UTF-8")
                 Text("\(lines.count) строк")
+                if !lintStats.warnings.isEmpty {
+                    Text("\(lintStats.warnings.count) предупр.")
+                        .foregroundStyle(Theme.orange)
+                }
                 if !status.isEmpty { Text(status).lineLimit(1) }
                 Spacer()
-                Text(fileURL.pathExtension.uppercased()).fontWeight(.bold)
+                Text(languageSpec?.name ?? fileURL.pathExtension.uppercased()).fontWeight(.bold)
             }
             .font(.system(size: 10, weight: .medium, design: .monospaced))
             .foregroundStyle(Theme.muted(scheme))
@@ -330,6 +347,30 @@ struct FileEditorView: View {
                 if let initialLine { await scrollTo(line: initialLine) }
             } catch { status = error.localizedDescription }
         }
+    }
+
+    private var languageSpec: LanguageSpec? {
+        LanguageRegistry.detect(forFileURL: fileURL)
+    }
+
+    private var lintStats: LanguageRegistry.LintStats {
+        LanguageRegistry.lint(text, spec: languageSpec)
+    }
+
+    private func replaceFirst() {
+        guard !findText.isEmpty, let range = text.range(of: findText, options: .caseInsensitive) else {
+            status = "Не найдено"
+            return
+        }
+        text.replaceSubrange(range, with: replaceText)
+        status = "Заменено первое вхождение"
+    }
+
+    private func replaceAll() {
+        guard !findText.isEmpty else { return }
+        let count = text.components(separatedBy: findText).count - 1
+        text = text.replacingOccurrences(of: findText, with: replaceText, options: .caseInsensitive)
+        status = count > 0 ? "Заменено вхождений: \(count)" : "Не найдено"
     }
 
     private func findNext() {

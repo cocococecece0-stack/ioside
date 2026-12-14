@@ -71,7 +71,7 @@ struct HomeView: View {
             }
             .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 1) {
-                Text("NEXUS").font(.system(size: 16, weight: .heavy, design: .rounded)).tracking(1.0)
+                Text("IIde").font(.system(size: 16, weight: .heavy, design: .rounded)).tracking(1.0)
                 Text("МОБИЛЬНАЯ AI IDE").font(.system(size: 9, weight: .semibold, design: .rounded))
                     .tracking(0.9).foregroundStyle(Theme.muted(scheme))
             }
@@ -121,7 +121,7 @@ struct HomeView: View {
                 }
                 .padding(.top, 4)
             } else {
-                Text("Выберите папку в «Файлы». NEXUS создаст приватную рабочую копию на устройстве.")
+                Text("Выберите папку в «Файлы». IIde создаст приватную рабочую копию на устройстве.")
                     .font(.subheadline).foregroundStyle(Theme.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
@@ -166,7 +166,7 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 statusItem("Провайдер", state.provider.selectedProviderID, state.provider.key() != nil)
                 statusItem("Модель", state.provider.selectedModelID.isEmpty ? "не выбрана" : state.provider.selectedModelID, !state.provider.selectedModelID.isEmpty)
-                statusItem("Среда", state.remoteURL.isEmpty ? "локальная" : "удалённая", !state.remoteURL.isEmpty)
+                statusItem("Среда", state.remoteURL.isEmpty ? "Локально на iPhone" : "Сервер подключён", !state.remoteURL.isEmpty)
             }
         }
     }

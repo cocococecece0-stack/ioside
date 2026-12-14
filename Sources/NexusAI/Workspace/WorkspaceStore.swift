@@ -16,6 +16,29 @@ final class WorkspaceStore: ObservableObject {
 
     init() {
         restoreLastProject()
+        ensureActiveProject()
+    }
+
+    /// Guarantees an active local project always exists, so file/folder
+    /// creation never fails with "no project open" on a fresh install.
+    func ensureActiveProject() {
+        if projectURL != nil { return }
+        let name = "SandboxProject"
+        let destination = root.appendingPathComponent("Projects", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            let readme = destination.appendingPathComponent("README.md")
+            if !FileManager.default.fileExists(atPath: readme.path) {
+                try "# SandboxProject\n\nЛокальный проект в IIde.\n\nСоздавайте файлы кнопкой «+» или импортируйте папку из «Файлов».\n"
+                    .write(to: readme, atomically: true, encoding: .utf8)
+            }
+            projectURL = destination
+            files = Self.listFiles(in: destination)
+            defaults.set(name, forKey: "nexus.projectName")
+        } catch {
+            errorMessage = "Не удалось создать локальный проект: \(error.localizedDescription)"
+        }
     }
 
     /// Restores the working copy saved inside the app container, so the
@@ -95,6 +118,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func createFile(named name: String, in folder: URL? = nil) throws -> URL {
+        ensureActiveProject()
         guard let projectURL else { throw WorkspaceError.noProject }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("/") else { throw WorkspaceError.invalidName }
@@ -102,12 +126,14 @@ final class WorkspaceStore: ObservableObject {
         try validateDirectory(parent)
         let url = parent.appendingPathComponent(trimmed)
         guard !FileManager.default.fileExists(atPath: url.path) else { throw WorkspaceError.alreadyExists }
-        try Data("".utf8).write(to: url, options: .atomic)
+        let starter = LanguageRegistry.detect(forFileName: trimmed)?.starterSnippet ?? ""
+        try Data(starter.utf8).write(to: url, options: .atomic)
         refresh()
         return url
     }
 
     func createFolder(named name: String, in folder: URL? = nil) throws -> URL {
+        ensureActiveProject()
         guard let projectURL else { throw WorkspaceError.noProject }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("/") else { throw WorkspaceError.invalidName }

@@ -70,6 +70,13 @@ final class ProviderStore: ObservableObject {
         didSet { UserDefaults.standard.set(selectedModelID, forKey: "nexus.model") }
     }
     @Published var models: [ModelDescriptor] = []
+    @Published var importedProviders: [AIProviderConfig] {
+        didSet {
+            if let data = try? JSONEncoder().encode(importedProviders) {
+                defaults.set(data, forKey: "nexus.importedProviders")
+            }
+        }
+    }
     @Published private(set) var keyPresent: [String: Bool] = [:]
     @Published var profiles: [RouterProfile] = []
     @Published var errorMessage: String?
@@ -84,6 +91,12 @@ final class ProviderStore: ObservableObject {
             self.profiles = decoded
         } else {
             self.profiles = [RouterProfile(id: "default", name: "Основной", primary: "", fallback: "", complex: "", fast: "", code: "", analysis: "")]
+        }
+        if let data = UserDefaults.standard.data(forKey: "nexus.importedProviders"),
+           let decoded = try? JSONDecoder().decode([AIProviderConfig].self, from: data) {
+            self.importedProviders = decoded
+        } else {
+            self.importedProviders = []
         }
         refreshKeyFlags()
         installBundledCatalog()
@@ -162,9 +175,49 @@ final class ProviderStore: ObservableObject {
         refreshKeyFlags()
     }
 
+    /// Applies an OpenCode import: stores keys in Keychain only, persists
+    /// the non-secret config, and seeds the model catalog.
+    @discardableResult
+    func applyImported(_ result: OpenCodeImporter.ImportResult) -> Int {
+        for (providerID, key) in result.keysByProviderID where !key.isEmpty {
+            try? KeychainStore.save(key, account: "provider.\(providerID)")
+        }
+        for provider in result.providers {
+            defaults.set(provider.baseURL, forKey: "nexus.baseURL.\(provider.id)")
+            for (name, value) in provider.headers {
+                setHeader(name: name, value: value, providerID: provider.id)
+            }
+            if let index = importedProviders.firstIndex(where: { $0.id == provider.id }) {
+                importedProviders[index] = provider
+            } else {
+                importedProviders.append(provider)
+            }
+            for model in provider.models
+            where !models.contains(where: { $0.id == model.id && $0.providerID == provider.id }) {
+                models.append(ModelDescriptor(
+                    id: model.id, providerID: provider.id, name: model.name,
+                    context: model.contextLimit, supportsTools: model.supportsTools,
+                    supportsVision: false, supportsReasoning: false,
+                    supportsStreaming: true, inputCost: nil, outputCost: nil))
+            }
+        }
+        importedProviders.sort { $0.name < $1.name }
+        refreshKeyFlags()
+        return result.providers.count
+    }
+
+    func deleteImported(providerID: String) {
+        importedProviders.removeAll { $0.id == providerID }
+        try? KeychainStore.delete(account: "provider.\(providerID)")
+        refreshKeyFlags()
+    }
+
     func refreshKeyFlags() {
         for preset in ProviderPresets.all {
             keyPresent[preset.id] = (try? KeychainStore.load(account: "provider.\(preset.id)")) != nil
+        }
+        for provider in importedProviders {
+            keyPresent[provider.id] = (try? KeychainStore.load(account: "provider.\(provider.id)")) != nil
         }
     }
 

@@ -3,7 +3,7 @@ import Foundation
 /// All user-facing strings are Russian. Centralised so the UI can be
 /// localised further without touching feature code.
 enum L10n {
-    static let appName = "NEXUS AI"
+    static let appName = "IIde"
     static let home = "Главная"
     static let projects = "Проекты"
     static let chat = "Чат"

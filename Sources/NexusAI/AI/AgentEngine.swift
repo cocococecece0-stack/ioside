@@ -48,6 +48,8 @@ enum AgentTool: String, Sendable {
     case listDirectory = "list_directory"
     case searchFiles = "search_files"
     case deleteFile = "delete_file"
+    case editFile = "edit_file"
+    case inspectProject = "inspect_project"
     case finish = "finish"
 }
 
@@ -78,7 +80,7 @@ final class AgentEngine: ObservableObject {
             runs.insert(run, at: 0)
             do {
                 let client = makeClient()
-                let system = role.system + "\n\nФормат ответа: {\"steps\":[{\"title\":\"...\"}],\"tool\":{\"name\":\"...\",\"args\":{\"path\":\"...\",\"text\":\"...\"}},\"final\":\"...\"}. Доступные инструменты: read_file, write_file, create_file, list_directory, search_files, delete_file, finish."
+                let system = role.system + "\n\nФормат ответа: {\"steps\":[{\"title\":\"...\"}],\"tool\":{\"name\":\"...\",\"args\":{\"path\":\"...\",\"text\":\"...\"}},\"final\":\"...\"}. Доступные инструменты: read_file, write_file, edit_file (args: path, find, replace), create_file, list_directory, search_files, delete_file, inspect_project, finish."
                 let prompt = "\(system)\n\n\(context)\n\(previousReport.isEmpty ? "" : "Отчёт предыдущего агента: \(previousReport)")"
                 let result = try await client.complete(model: provider.selectedModel?.id ?? "", messages: [.init(role: "system", content: prompt), .init(role: "user", content: task)])
                 let envelope = AgentJSON.parse(result.text)
@@ -120,7 +122,7 @@ final class AgentEngine: ObservableObject {
         let path = call.args["path"] ?? ""
         let target = workspace.projectURL?.appendingPathComponent(path)
         switch call.name {
-        case .readFile, .listDirectory, .searchFiles, .finish:
+        case .readFile, .listDirectory, .searchFiles, .inspectProject, .finish:
             guard let target else { return (false, "Путь вне проекта", []) }
             if call.name == .readFile {
                 do { return (true, String(try workspace.read(target).prefix(4000)), []) }
@@ -130,10 +132,20 @@ final class AgentEngine: ObservableObject {
                 let hits = workspace.search(path)
                 return (true, hits.prefix(20).map { "\(workspace.relativePath($0.url)):\($0.line) \($0.text)" }.joined(separator: "\n"), [])
             }
+            if call.name == .inspectProject {
+                var byLanguage: [String: Int] = [:]
+                for file in workspace.files {
+                    let key = LanguageRegistry.detect(forFileURL: file)?.name ?? "Текст/прочее"
+                    byLanguage[key, default: 0] += 1
+                }
+                let breakdown = byLanguage.sorted { $0.value > $1.value }
+                    .map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+                return (true, "Файлов: \(workspace.files.count)\nПо языкам: \(breakdown)", [])
+            }
             let list = workspace.files.prefix(80).map { workspace.relativePath($0) }
             return (true, list.joined(separator: "\n"), [])
 
-        case .writeFile, .createFile, .deleteFile:
+        case .writeFile, .createFile, .deleteFile, .editFile:
             guard let target else { return (false, "Путь вне проекта", []) }
             let description = call.name == .deleteFile ? "Удалить \(path)?" : "Изменить \(path)?"
             if !autoApprove {
@@ -144,6 +156,19 @@ final class AgentEngine: ObservableObject {
                 guard approved else { return (false, "Пользователь отклонил операцию", []) }
             }
             do {
+                if call.name == .editFile {
+                    let find = call.args["find"] ?? ""
+                    let replace = call.args["replace"] ?? ""
+                    guard !find.isEmpty else { return (false, "edit_file: нужен аргумент find", []) }
+                    let current = try workspace.read(target)
+                    guard current.contains(find) else { return (false, "Фрагмент для замены не найден в \(path)", []) }
+                    var updated = current
+                    if let range = updated.range(of: find) {
+                        updated.replaceSubrange(range, with: replace)
+                    }
+                    try workspace.save(updated, to: target)
+                    return (true, "Заменён фрагмент в \(path)", [path])
+                }
                 if call.name == .deleteFile {
                     try workspace.delete(target)
                     return (true, "Файл удалён", [path])

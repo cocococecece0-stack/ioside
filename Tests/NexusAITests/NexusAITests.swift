@@ -138,3 +138,46 @@ final class BundledCatalogTests: XCTestCase {
         }
     }
 }
+
+final class IideRegressionTests: XCTestCase {
+    @MainActor
+    func testWorkspaceAlwaysHasActiveProject() {
+        let workspace = WorkspaceStore()
+        XCTAssertNotNil(workspace.projectURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.projectURL!.path))
+    }
+
+    @MainActor
+    func testCreateFileUsesLanguageStarterAndLint() throws {
+        let workspace = WorkspaceStore()
+        let url = try workspace.createFile(named: "iide-check-\(UUID().uuidString.prefix(6)).swift")
+        defer { try? workspace.delete(url) }
+        let content = try workspace.read(url)
+        XCTAssertTrue(content.contains("Hello from IIde"))
+        let stats = LanguageRegistry.lint("func broken( {\n", spec: LanguageRegistry.detect(forFileURL: url))
+        XCTAssertFalse(stats.warnings.isEmpty)
+    }
+
+    func testLanguageRegistryCovers25Languages() {
+        XCTAssertGreaterThanOrEqual(LanguageRegistry.all.count, 25)
+        XCTAssertEqual(LanguageRegistry.detect(forFileName: "Dockerfile")?.id, "dockerfile")
+        XCTAssertEqual(LanguageRegistry.detect(forFileName: "main.py")?.id, "python")
+        XCTAssertEqual(LanguageRegistry.detect(forFileName: "App.tsx")?.id, "tsx")
+    }
+
+    func testOpenCodeImporterParsesProvidersAndSkipsEnvKeys() throws {
+        let json = """
+        {"provider": {
+          "tokenfast": {"name": "Token Fast", "options": {"baseURL": "https://tokenfast.click/v1", "apiKey": "tc_test_123"},
+                        "models": {"deepseek-x": {"name": "DeepSeek X", "limit": {"context": 1000000}}}},
+          "kilo": {"name": "Kilo", "options": {"baseURL": "https://api.kilo.ai/api/gateway", "apiKey": "{env:KILO_API_KEY}"},
+                   "models": {"free-1": {"name": "Free 1"}}}
+        }}
+        """
+        let result = try OpenCodeImporter.importFromJSONText(json)
+        XCTAssertEqual(result.providers.count, 2)
+        XCTAssertEqual(result.keysByProviderID["tokenfast"], "tc_test_123")
+        XCTAssertNil(result.keysByProviderID["kilo"])
+        XCTAssertEqual(result.providers.first { $0.id == "tokenfast" }?.models.first?.contextLimit, 1_000_000)
+    }
+}

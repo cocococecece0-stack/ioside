@@ -196,13 +196,19 @@ struct ProvidersView: View {
     @State private var loading = false
 
     private var preset: ProviderPreset {
-        ProviderPresets.all.first { $0.id == selectedID } ?? ProviderPresets.all[0]
+        if let found = ProviderPresets.all.first(where: { $0.id == selectedID }) {
+            return found
+        }
+        if let imported = state.provider.importedProviders.first(where: { $0.id == selectedID }) {
+            return ProviderPreset(id: imported.id, name: imported.name, baseURL: imported.baseURL,
+                                  note: "Импортирован из OpenCode · \(imported.kind.title)")
+        }
+        return ProviderPresets.all[0]
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Провайдеры").font(.system(size: 28, weight: .bold, design: .rounded))
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(ProviderPresets.all) { item in
@@ -224,9 +230,45 @@ struct ProvidersView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        ForEach(state.provider.importedProviders) { item in
+                            Button {
+                                selectedID = item.id
+                                baseURL = item.baseURL
+                                key = ""
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(item.name).font(.caption.weight(.semibold))
+                                    StatusDot(active: state.provider.keyPresent[item.id] == true)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(selectedID == item.id ? Theme.accent.opacity(0.2) : Theme.surface(scheme),
+                                            in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(
+                                    selectedID == item.id ? Theme.accent : Theme.border(scheme)))
+                                .foregroundStyle(Theme.text(scheme))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 .scrollIndicators(.hidden)
+
+                NavigationLink { OpenCodeImportView() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.and.arrow.down").foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Импорт из OpenCode").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.text(scheme))
+                            Text("JSON/JSONC-конфиг: провайдеры, роутеры, модели, ключи в Keychain")
+                                .font(.caption).foregroundStyle(Theme.muted(scheme))
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.muted(scheme))
+                    }
+                    .padding(13)
+                    .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border(scheme), lineWidth: 1))
+                }
 
                 Panel {
                     SectionTitle(title: preset.name.uppercased())
@@ -283,13 +325,19 @@ struct ProvidersView: View {
                     if !message.isEmpty { Text(message).font(.caption).foregroundStyle(Theme.muted(scheme)) }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 48)
         }
         .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 8) }
         .nexusBackground()
         .navigationTitle(L10n.providers)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { baseURL = state.provider.defaultBaseURL(for: selectedID) }
+        .onAppear {
+            selectedID = state.provider.selectedProviderID
+            baseURL = state.provider.defaultBaseURL(for: selectedID)
+        }
     }
 
     private func labeledField(_ label: String, text: Binding<String>, secure: Bool = false) -> some View {
