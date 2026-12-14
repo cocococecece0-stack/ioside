@@ -258,6 +258,7 @@ struct PluginsView: View {
     @State private var arguments = "{}"
     @State private var result = ""
     @State private var message = ""
+    @State private var activeServerID: String?
 
     var body: some View {
         ScrollView {
@@ -266,7 +267,7 @@ struct PluginsView: View {
                 Text("MCP-серверы работают внешними процессами. Приложение использует только разрешённые инструменты.")
                     .font(.subheadline).foregroundStyle(Theme.muted(scheme))
                 Panel {
-                    SectionTitle(title: L10n.mcpservers, actionTitle: "Добавить") { showAdd = true }
+                    SectionTitle(title: L10n.mcpservers, action: { showAdd = true }, actionTitle: "Добавить")
                     if state.mcpServers.isEmpty { Text("Серверов пока нет.").font(.caption).foregroundStyle(Theme.muted(scheme)) }
                     ForEach(state.mcpServers) { server in
                         HStack {
@@ -347,6 +348,7 @@ struct PluginsView: View {
     }
 
     private func loadTools(from server: MCPServerConfig) async {
+        activeServerID = server.id
         var resolved = server
         resolved.token = try? KeychainStore.load(account: "mcp.\(server.id)")
         do { tools = try await MCPClient(server: resolved).tools(); message = "Найдено инструментов: \(tools.count)" }
@@ -354,7 +356,7 @@ struct PluginsView: View {
     }
 
     private func call(_ tool: MCPTool) async {
-        guard var server = state.mcpServers.first(where: { tools.contains(tool) }) ?? state.mcpServers.first else { return }
+        guard let id = activeServerID, var server = state.mcpServers.first(where: { $0.id == id }) else { return }
         server.token = try? KeychainStore.load(account: "mcp.\(server.id)")
         let args = (try? JSONSerialization.jsonObject(with: arguments.data(using: .utf8) ?? Data())) as? [String: Any] ?? [:]
         do { result = try await MCPClient(server: server).call(name: tool.name, arguments: args) }

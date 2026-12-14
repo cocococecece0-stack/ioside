@@ -64,7 +64,7 @@ final class ChatStore: ObservableObject {
         guard var session = current else { return }
         session.lines.append(ChatLine(role: "user", text: prompt))
         session.lines.append(ChatLine(role: "assistant", text: ""))
-        session.title = session.lines.first?.text.prefix(34) ?? "Чат"
+        session.title = session.lines.first.map { String($0.text.prefix(34)) } ?? "Чат"
         sessions[sessions.firstIndex(where: { $0.id == session.id })!] = session
         draft = ""
         error = nil

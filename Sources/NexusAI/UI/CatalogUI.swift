@@ -7,8 +7,10 @@ struct ModelsView: View {
     @State private var loading = false
 
     private var filtered: [ModelDescriptor] {
-        search.isEmpty ? state.provider.models : state.provider.models.filter {
-            $0.name.localizedCaseInsensitiveContains(search) || $0.id.localizedCaseInsensitiveContains(search)
+        let all = state.provider.models
+        guard !search.isEmpty else { return all }
+        return all.filter { model in
+            model.name.localizedCaseInsensitiveContains(search) || model.id.localizedCaseInsensitiveContains(search)
         }
     }
 
