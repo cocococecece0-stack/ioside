@@ -63,7 +63,7 @@ final class ProviderStore: ObservableObject {
     @Published var selectedModelID: String {
         didSet { UserDefaults.standard.set(selectedModelID, forKey: "nexus.model") }
     }
-    @Published private(set) var models: [ModelDescriptor] = []
+    @Published var models: [ModelDescriptor] = []
     @Published private(set) var keyPresent: [String: Bool] = [:]
     @Published var profiles: [RouterProfile] = []
     @Published var errorMessage: String?
