@@ -23,26 +23,12 @@ struct WorkspaceView: View {
     }
 
     var body: some View {
-        Group {
-            if state.workspace.projectURL == nil {
-                emptyWorkspace
-            } else {
-                fileList
-            }
-        }
-        .nexusBackground()
-        .navigationTitle(state.workspace.projectURL?.lastPathComponent ?? L10n.projects)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showNewItem = true; newItemIsFolder = false } label: { Label(L10n.newFile, systemImage: "doc.badge.plus") }
-                    Button { showNewItem = true; newItemIsFolder = true } label: { Label(L10n.newFolder, systemImage: "folder.badge.plus") }
-                    Button { importing = true } label: { Label("Импортировать папку", systemImage: "square.and.arrow.down") }
-                } label: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
-            }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
+        content
+            .nexusBackground()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbarItems }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
             if case .success(let urls) = result, let first = urls.first {
                 state.workspace.importFolder(from: first)
             }
@@ -66,6 +52,31 @@ struct WorkspaceView: View {
                 deleteURL = nil
             }
             Button(L10n.cancel, role: .cancel) { deleteURL = nil }
+        }
+    }
+
+    private var title: String {
+        state.workspace.projectURL?.lastPathComponent ?? L10n.projects
+    }
+
+    private var content: some View {
+        Group {
+            if state.workspace.projectURL == nil {
+                emptyWorkspace
+            } else {
+                fileList
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { showNewItem = true; newItemIsFolder = false } label: { Label(L10n.newFile, systemImage: "doc.badge.plus") }
+                Button { showNewItem = true; newItemIsFolder = true } label: { Label(L10n.newFolder, systemImage: "folder.badge.plus") }
+                Button { importing = true } label: { Label("Импортировать папку", systemImage: "square.and.arrow.down") }
+            } label: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
         }
     }
 
@@ -289,7 +300,7 @@ struct FileEditorView: View {
                 Text("\(lines.count) строк")
                 if !status.isEmpty { Text(status).lineLimit(1) }
                 Spacer()
-                Text((fileURL.pathExtension as NSString).uppercased()).fontWeight(.bold)
+                Text(fileURL.pathExtension.uppercased()).fontWeight(.bold)
             }
             .font(.system(size: 10, weight: .medium, design: .monospaced))
             .foregroundStyle(Theme.muted(scheme))
