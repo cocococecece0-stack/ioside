@@ -358,7 +358,9 @@ struct PluginsView: View {
     private func call(_ tool: MCPTool) async {
         guard let id = activeServerID, var server = state.mcpServers.first(where: { $0.id == id }) else { return }
         server.token = try? KeychainStore.load(account: "mcp.\(server.id)")
-        let args = (try? JSONSerialization.jsonObject(with: arguments.data(using: .utf8) ?? Data())) as? [String: Any] ?? [:]
+        let object = (try? JSONSerialization.jsonObject(with: arguments.data(using: .utf8) ?? Data())) as? [String: Any] ?? [:]
+        var args: [String: String] = [:]
+        for (key, value) in object { args[key] = "\(value)" }
         do { result = try await MCPClient(server: server).call(name: tool.name, arguments: args) }
         catch { result = error.localizedDescription }
     }

@@ -39,8 +39,8 @@ struct MCPClient: Sendable {
         }
     }
 
-    func call(name: String, arguments: [String: Any]) async throws -> String {
-        let response = try await rpc(method: "tools/call", params: ["name": name, "arguments": arguments])
+    func call(name: String, arguments: [String: String]) async throws -> String {
+        let response = try await rpc(method: "tools/call", params: ["name": name, "arguments": arguments as [String: Any]])
         if let error = response["error"] as? [String: Any] {
             throw MCPError.rpc(error["message"] as? String ?? "неизвестная ошибка")
         }
