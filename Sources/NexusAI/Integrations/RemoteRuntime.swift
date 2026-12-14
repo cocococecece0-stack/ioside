@@ -48,6 +48,7 @@ struct RemoteRuntime: Sendable {
 
 /// A safe subset evaluated on-device. It never spawns a process and never
 /// escapes the selected project directory.
+@MainActor
 enum LocalCommandRunner {
     static func run(_ line: String, workspace: WorkspaceStore, provider: ProviderStore) -> String {
         let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)

@@ -10,7 +10,9 @@ struct ModelsView: View {
         let all = state.provider.models
         guard !search.isEmpty else { return all }
         return all.filter { model in
-            model.name.localizedCaseInsensitiveContains(search) || model.id.localizedCaseInsensitiveContains(search)
+            let inName = model.name.localizedCaseInsensitiveContains(search)
+            let inID = model.id.localizedCaseInsensitiveContains(search)
+            return inName || inID
         }
     }
 

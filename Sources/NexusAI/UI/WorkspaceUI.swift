@@ -15,8 +15,10 @@ struct WorkspaceView: View {
     @State private var deleteURL: URL?
 
     private var visibleFiles: [URL] {
-        search.isEmpty ? state.workspace.files : state.workspace.files.filter {
-            $0.lastPathComponent.localizedCaseInsensitiveContains(search)
+        let all = state.workspace.files
+        guard !search.isEmpty else { return all }
+        return all.filter { file in
+            file.lastPathComponent.localizedCaseInsensitiveContains(search)
         }
     }
 
@@ -245,7 +247,7 @@ struct FileEditorView: View {
 
             if showFind {
                 HStack {
-                    TextField("Найти в файле", text: $findText).autocapitalization(.never)
+                    TextField("Найти в файле", text: $findText).textInputAutocapitalization(.never)
                     Button("Найти") { findNext() }
                     Button { showFind = false } label: { Image(systemName: "xmark") }
                 }
