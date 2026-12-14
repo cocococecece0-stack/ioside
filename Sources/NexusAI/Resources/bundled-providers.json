@@ -1,0 +1,136 @@
+[
+  {
+    "id": "cheapllm",
+    "name": "cheapllm.shop",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://cheapllm.shop/v1",
+    "apiKeyEnv": "CHEAPLLM_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek-v4.1-flash-1017",
+        "name": "DeepSeek V4.1 Flash 1017",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://api.kilo.ai/api/gateway",
+    "apiKeyEnv": "KILO_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "nvidia/nemotron-3.5-super-vl:free",
+        "name": "NVIDIA Nemotron 3.5 Super VL (free)",
+        "context": null,
+        "output": null
+      },
+      {
+        "id": "google/gemma-4-31b-it:free",
+        "name": "Google Gemma 4 31B (free)",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA NIM",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://integrate.api.nvidia.com/v1",
+    "apiKeyEnv": "NVIDIA_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "z-ai/glm-5.3-flash",
+        "name": "GLM-5.3-Flash",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "ollama-cloud",
+    "name": "Ollama Cloud",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://ollama.com/v1",
+    "apiKeyEnv": "OLLAMA_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek-v4.1-flash",
+        "name": "DeepSeek V4.1 Flash",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "orcarouter",
+    "name": "OrcaRouter",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://api.orcarouter.ai/v1",
+    "apiKeyEnv": "ORCAROUTER_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek/deepseek-v4-flash-free",
+        "name": "DeepSeek V4 Flash (Free)",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "pollinations",
+    "name": "Pollinations AI",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://gen.pollinations.ai/v1",
+    "apiKeyEnv": "POLLINATIONS_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek/deepseek-v4.1-flash",
+        "name": "DeepSeek V4.1 Flash",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "runcrate",
+    "name": "Runcrate",
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://api.runcrate.ai/v1",
+    "apiKeyEnv": "RUNCRATE_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "name": "DeepSeek V4.1 Flash 1017",
+        "context": null,
+        "output": null
+      }
+    ]
+  },
+  {
+    "id": "tokenfast",
+    "name": "Token Fast",
+    "npm": "@opencode/ai/providers/openai-compatible",
+    "baseURL": "https://tokenfast.click/v1",
+    "apiKeyEnv": "TOKENFAST_API_KEY",
+    "apiKey": "",
+    "models": [
+      {
+        "id": "deepseek/deepseek-v4.1-flash-1017-uncensored",
+        "name": "DeepSeek V4.1 Flash 1017 Uncensored",
+        "context": 1000000,
+        "output": 128000
+      }
+    ]
+  }
+]

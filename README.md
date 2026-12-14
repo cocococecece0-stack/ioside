@@ -22,6 +22,13 @@
 
 См. `ROADMAP.md` для честного процента готовности по каждому модулю.
 
+## Полный экран и вшитые роутеры
+
+- В корне проекта лежит явный `Info.plist` с `<key>UILaunchScreen</key><dict/>` — без него iOS запускает приложение в режиме совместимости («пол-экрана»). Фон корневого экрана растянут через `.background(...ignoresSafeArea())`.
+- `Sources/NexusAI/Resources/bundled-providers.json` — 8 роутеров и 9 моделей из десктопной конфигурации OpenCode (без секретов). Ключи встраиваются на CI из Repository Secrets (`TOKENFAST_API_KEY`, `KILO_API_KEY` и др.) в `Generated/BundledSecrets.swift` и при первом запуске устанавливаются в Keychain; модели сразу появляются в каталоге. Секретов в git нет.
+- Открытый проект сохраняется: рабочая копия в Documents проекта переживает перезапуск приложения, а исходная папка в «Файлах» сохраняется как security-scoped bookmark.
+- Справка — экран «Справка» в настройках: офлайн HTML/CSS/JS в WebView (без сети).
+
 ## Сборка
 
 Локально нужен macOS + Xcode + XcodeGen. В этом окружении (Linux) сборка выполняется в GitHub Actions:

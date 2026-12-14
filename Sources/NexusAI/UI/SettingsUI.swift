@@ -15,6 +15,7 @@ struct SettingsView: View {
                 NavigationLink { TerminalView() } label: { row("terminal", L10n.terminal, "Локальные команды и удалённая среда") }
                 NavigationLink { GitHubView() } label: { row("github", L10n.github, "Device Flow, репозитории, Issues") }
                 NavigationLink { PluginsView() } label: { row("puzzlepiece.extension", L10n.plugins, "MCP-серверы и инструменты") }
+                NavigationLink { HelpView() } label: { row("questionmark.circle", "Справка", "Как подключить модель, открыть проект и запустить агентов") }
 
                 Panel {
                     SectionTitle(title: L10n.appearance.uppercased())
@@ -37,7 +38,7 @@ struct SettingsView: View {
                     SectionTitle(title: "Безопасность")
                     Label("API-ключи и токены хранятся в Keychain", systemImage: "key.horizontal")
                     Label("Пароли аккаунтов не запрашиваются", systemImage: "checkmark.shield")
-                    Label("Пути-limiting: файлы только внутри выбранного проекта", systemImage: "lock.doc")
+                    Label("Ограничение путей: файлы только внутри выбранного проекта", systemImage: "lock.doc")
                 }
                 .font(.caption)
                 .foregroundStyle(Theme.muted(scheme))

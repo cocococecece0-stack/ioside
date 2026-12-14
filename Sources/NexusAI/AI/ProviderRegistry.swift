@@ -21,10 +21,16 @@ enum ProviderPresets {
         .init(id: "mistral", name: "Mistral", baseURL: "https://api.mistral.ai/v1", note: "OpenAI-совместимый API"),
         .init(id: "xai", name: "xAI", baseURL: "https://api.x.ai/v1", note: "OpenAI-совместимый API"),
         .init(id: "cohere", name: "Cohere", baseURL: "https://api.cohere.com/v1", note: "Проверьте совместимость эндпоинта"),
-        .init(id: "ollama", name: "Ollama", baseURL: "http://localhost:11434/v1", note: "Локально或通过 удалённой среде"),
+        .init(id: "ollama", name: "Ollama", baseURL: "http://localhost:11434/v1", note: "Локально или через удалённую среду"),
         .init(id: "lmstudio", name: "LM Studio", baseURL: "http://localhost:1234/v1", note: "Локальный OpenAI-совместимый сервер"),
         .init(id: "tokenfast", name: "Token Fast", baseURL: "https://tokenfast.click/v1", note: "Пользовательский роутер"),
         .init(id: "kilo", name: "Kilo", baseURL: "https://api.kilo.ai/api/gateway", note: "Пользовательский роутер"),
+        .init(id: "pollinations", name: "Pollinations AI", baseURL: "https://gen.pollinations.ai/v1", note: "Роутер из конфигурации OpenCode"),
+        .init(id: "orcarouter", name: "OrcaRouter", baseURL: "https://api.orcarouter.ai/v1", note: "Роутер из конфигурации OpenCode"),
+        .init(id: "ollama-cloud", name: "Ollama Cloud", baseURL: "https://ollama.com/v1", note: "Облачный Ollama, роутер из OpenCode"),
+        .init(id: "runcrate", name: "Runcrate", baseURL: "https://api.runcrate.ai/v1", note: "Роутер из конфигурации OpenCode"),
+        .init(id: "cheapllm", name: "cheapllm.shop", baseURL: "https://cheapllm.shop/v1", note: "Роутер из конфигурации OpenCode"),
+        .init(id: "nvidia", name: "NVIDIA NIM", baseURL: "https://integrate.api.nvidia.com/v1", note: "Роутер из конфигурации OpenCode"),
         .init(id: "custom", name: "Свой провайдер", baseURL: "", note: "Любой OpenAI-совместимый endpoint")
     ]
 }
@@ -80,6 +86,39 @@ final class ProviderStore: ObservableObject {
             self.profiles = [RouterProfile(id: "default", name: "Основной", primary: "", fallback: "", complex: "", fast: "", code: "", analysis: "")]
         }
         refreshKeyFlags()
+        installBundledCatalog()
+    }
+
+    /// Installs keys and models bundled from the desktop OpenCode config.
+    /// Keys already stored by the user in Keychain are never overwritten.
+    func installBundledCatalog() {
+        for provider in BundledCatalog.providers {
+            if defaults.string(forKey: "nexus.baseURL.\(provider.id)") == nil, !provider.baseURL.isEmpty {
+                defaults.set(provider.baseURL, forKey: "nexus.baseURL.\(provider.id)")
+            }
+            if let bundledKey = BundledSecrets.values[provider.apiKeyEnv], !bundledKey.isEmpty,
+               (try? KeychainStore.load(account: "provider.\(provider.id)")) == nil {
+                try? KeychainStore.save(bundledKey, account: "provider.\(provider.id)")
+            }
+            for model in provider.models
+            where !models.contains(where: { $0.id == model.id && $0.providerID == provider.id }) {
+                models.append(ModelDescriptor(
+                    id: model.id, providerID: provider.id,
+                    name: model.name.isEmpty ? model.id : model.name,
+                    context: model.context, supportsTools: true, supportsVision: false,
+                    supportsReasoning: false, supportsStreaming: true,
+                    inputCost: nil, outputCost: nil))
+            }
+        }
+        refreshKeyFlags()
+        if defaults.string(forKey: "nexus.provider") == nil, keyPresent["tokenfast"] == true {
+            selectedProviderID = "tokenfast"
+            if let first = models.first(where: { $0.providerID == "tokenfast" }) {
+                selectedModelID = first.id
+            }
+        } else if selectedModelID.isEmpty {
+            selectedModelID = models.first { $0.providerID == selectedProviderID }?.id ?? ""
+        }
     }
 
     var currentPreset: ProviderPreset {

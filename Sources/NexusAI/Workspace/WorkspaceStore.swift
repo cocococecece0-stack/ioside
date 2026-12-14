@@ -8,13 +8,60 @@ final class WorkspaceStore: ObservableObject {
     @Published private(set) var isImporting = false
     @Published var errorMessage: String?
     @Published var openFiles: [URL] = []
+    /// Name of the original folder picked in Files (restored from bookmark metadata).
+    @Published private(set) var sourceFolderName: String?
 
     private let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let defaults = UserDefaults.standard
+
+    init() {
+        restoreLastProject()
+    }
+
+    /// Restores the working copy saved inside the app container, so the
+    /// project is still open after an app relaunch.
+    private func restoreLastProject() {
+        sourceFolderName = defaults.string(forKey: "nexus.projectSourceName")
+        guard let name = defaults.string(forKey: "nexus.projectName"), !name.isEmpty else { return }
+        let candidate = root.appendingPathComponent("Projects", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            defaults.removeObject(forKey: "nexus.projectName")
+            return
+        }
+        projectURL = candidate
+        files = Self.listFiles(in: candidate)
+    }
+
+    /// Resolves the saved security-scoped bookmark of the original folder.
+    /// Callers must wrap the returned URL in
+    /// startAccessingSecurityScopedResource()/stop... while using it.
+    func resolvedSourceFolderURL() -> URL? {
+        guard let data = defaults.data(forKey: "nexus.projectBookmark") else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
+            return nil
+        }
+        if stale { defaults.removeObject(forKey: "nexus.projectBookmark") }
+        return url
+    }
 
     func importFolder(from source: URL) {
         guard !isImporting else { return }
         isImporting = true
         errorMessage = nil
+        // Persist a security-scoped bookmark while the picker URL is valid,
+        // so the original folder can be resolved again in later launches.
+        let accessing = source.startAccessingSecurityScopedResource()
+        if let bookmark = try? source.bookmarkData(options: .minimalBookmark,
+                                                    includingResourceValuesForKeys: nil,
+                                                    relativeTo: nil) {
+            defaults.set(bookmark, forKey: "nexus.projectBookmark")
+            defaults.set(source.lastPathComponent, forKey: "nexus.projectSourceName")
+            sourceFolderName = source.lastPathComponent
+        }
+        if accessing { source.stopAccessingSecurityScopedResource() }
         let projects = root.appendingPathComponent("Projects", isDirectory: true)
         let destination = projects.appendingPathComponent(source.lastPathComponent, isDirectory: true)
         let staging = projects.appendingPathComponent(".import-\(UUID().uuidString)", isDirectory: true)
@@ -146,6 +193,7 @@ final class WorkspaceStore: ObservableObject {
         self.files = files
         self.openFiles = []
         self.isImporting = false
+        defaults.set(projectURL.lastPathComponent, forKey: "nexus.projectName")
     }
 
     private func failImport(_ message: String) {

@@ -15,11 +15,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.nexus.ios
-        INFOPLIST_KEY_CFBundleDisplayName: Nexus AI
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
-        INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: NO
+    info:
+      path: Info.plist
   NexusAITests:
     type: bundle.unit-test
     platform: iOS

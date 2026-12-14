@@ -116,3 +116,25 @@ final class ProviderStoreTests: XCTestCase {
         XCTAssertEqual(store.resolve("missing")?.id, "b")
     }
 }
+
+final class BundledCatalogTests: XCTestCase {
+    func testBundledProviderDecoding() throws {
+        let json = """
+        [{"id":"tokenfast","name":"Token Fast","npm":"@ai-sdk/openai-compatible",
+          "baseURL":"https://tokenfast.click/v1","apiKeyEnv":"TOKENFAST_API_KEY","apiKey":"",
+          "models":[{"id":"deepseek/deepseek-v4.1-flash-1017-uncensored","name":"DeepSeek","context":1000000,"output":128000}]}]
+        """
+        let decoded = try JSONDecoder().decode([BundledProvider].self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertEqual(decoded.first?.id, "tokenfast")
+        XCTAssertEqual(decoded.first?.models.first?.context, 1_000_000)
+        XCTAssertEqual(decoded.first?.apiKey, "")
+    }
+
+    func testBundledPresetsIncludeOpenCodeRouters() {
+        let ids = Set(ProviderPresets.all.map(\.id))
+        for required in ["tokenfast", "kilo", "pollinations", "orcarouter", "ollama-cloud", "runcrate", "cheapllm", "nvidia"] {
+            XCTAssertTrue(ids.contains(required), "Missing bundled preset: \(required)")
+        }
+    }
+}

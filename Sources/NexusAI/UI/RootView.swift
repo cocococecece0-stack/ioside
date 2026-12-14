@@ -110,7 +110,7 @@ struct HomeView: View {
                         .frame(width: 46, height: 46).background(Theme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(project.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
-                        Text("\(state.workspace.files.count) файлов · локальная копия")
+                        Text("\(state.workspace.files.count) файлов · локальная копия" + (state.workspace.sourceFolderName.map { " · оригинал: \($0)" } ?? ""))
                             .font(.caption).foregroundStyle(Theme.muted(scheme))
                     }
                     Spacer(minLength: 0)
