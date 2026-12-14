@@ -19,72 +19,10 @@ struct ModelsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Модели").font(.system(size: 28, weight: .bold, design: .rounded))
-                    Spacer()
-                    Button { Task { await discover() } } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                    }.disabled(loading)
-                }
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted(scheme))
-                    TextField("Поиск моделей", text: $search)
-                }
-                .padding(.horizontal, 12).frame(height: 44)
-                .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border(scheme), lineWidth: 1))
-
-                if state.provider.models.isEmpty {
-                    Panel {
-                        Text("Каталог пуст. Откройте раздел «Провайдеры», сохраните ключ и нажмите «Обнаружить модели».")
-                            .font(.subheadline).foregroundStyle(Theme.muted(scheme))
-                        PrimaryButton(title: "Обнаружить модели", icon: "sparkles", busy: loading) { Task { await discover() } }
-                    }
-                } else {
-                    ForEach(filtered) { model in
-                        Button {
-                            state.provider.selectedProviderID = model.providerID
-                            state.provider.selectedModelID = model.id
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(model.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text(scheme))
-                                    Spacer()
-                                    if model.key == state.provider.selectedModel.key {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green)
-                                    }
-                                }
-                                Text("\(model.providerID) / \(model.id)")
-                                    .font(.caption2).foregroundStyle(Theme.muted(scheme)).lineLimit(1).truncationMode(.middle)
-                                HStack(spacing: 8) {
-                                    if let ctx = model.context { badge("\(ctx / 1000)k контекст") }
-                                    if model.supportsTools { badge("инструменты") }
-                                    if model.supportsVision { badge("изображения") }
-                                    if model.supportsReasoning { badge("reasoning") }
-                                    if model.supportsStreaming { badge("поток") }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(13)
-                            .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(
-                                model.key == state.provider.selectedModel?.key ? Theme.accent : Theme.border(scheme),
-                                lineWidth: model.key == state.provider.selectedModel?.key ? 1.5 : 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                NavigationLink { RouterView() } label: {
-                    Panel {
-                        HStack {
-                            Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
-                            Text("Профили маршрутизации").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                        }
-                    }
-                }
+                header
+                searchBar
+                catalogContent
+                routerLink
             }
             .padding(16)
         }
@@ -94,11 +32,56 @@ struct ModelsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func badge(_ text: String) -> some View {
-        Text(text).font(.system(size: 9, weight: .semibold))
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Theme.accent.opacity(0.13), in: Capsule())
-            .foregroundStyle(Theme.accent)
+    private var header: some View {
+        HStack {
+            Text("Модели").font(.system(size: 28, weight: .bold, design: .rounded))
+            Spacer()
+            Button { Task { await discover() } } label: {
+                Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent)
+            }
+            .disabled(loading)
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted(scheme))
+            TextField("Поиск моделей", text: $search)
+        }
+        .padding(.horizontal, 12).frame(height: 44)
+        .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border(scheme), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var catalogContent: some View {
+        if state.provider.models.isEmpty {
+            Panel {
+                Text("Каталог пуст. Откройте раздел «Провайдеры», сохраните ключ и нажмите «Обнаружить модели».")
+                    .font(.subheadline).foregroundStyle(Theme.muted(scheme))
+                PrimaryButton(title: "Обнаружить модели", icon: "sparkles", busy: loading) { Task { await discover() } }
+            }
+        } else {
+            ForEach(filtered) { model in
+                ModelRow(model: model, selected: model.key == state.provider.selectedModel?.key) {
+                    state.provider.selectedProviderID = model.providerID
+                    state.provider.selectedModelID = model.id
+                }
+            }
+        }
+    }
+
+    private var routerLink: some View {
+        NavigationLink { RouterView() } label: {
+            Panel {
+                HStack {
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
+                    Text("Профили маршрутизации").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+            }
+        }
     }
 
     private func discover() async {
@@ -106,6 +89,47 @@ struct ModelsView: View {
         defer { loading = false }
         do { _ = try await state.provider.discoverModels() }
         catch { state.provider.errorMessage = error.localizedDescription }
+    }
+}
+
+private struct ModelRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let model: ModelDescriptor
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(model.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text(scheme))
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green) }
+                }
+                Text("\(model.providerID) / \(model.id)")
+                    .font(.caption2).foregroundStyle(Theme.muted(scheme)).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 8) {
+                    if let ctx = model.context { badge("\(ctx / 1000)k") }
+                    if model.supportsTools { badge("инструменты") }
+                    if model.supportsVision { badge("изображения") }
+                    if model.supportsReasoning { badge("reasoning") }
+                    if model.supportsStreaming { badge("поток") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(13)
+            .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(
+                selected ? Theme.accent : Theme.border(scheme), lineWidth: selected ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.system(size: 9, weight: .semibold))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Theme.accent.opacity(0.13), in: Capsule())
+            .foregroundStyle(Theme.accent)
     }
 }
 
