@@ -201,7 +201,7 @@ struct CodeBlockCard: View {
 
     private var insertSheet: some View {
         NavigationStack {
-            List(workspace.files) { file in
+            List(workspace.files, id: \.self) { file in
                 Button {
                     insertInto(file)
                     showInsertSheet = false
