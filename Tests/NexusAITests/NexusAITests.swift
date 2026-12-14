@@ -1,0 +1,118 @@
+import XCTest
+@testable import NexusAI
+
+final class WorkspaceStoreTests: XCTestCase {
+    func testWorkspaceErrorDescriptionsAreRussian() {
+        XCTAssertEqual(WorkspaceError.pathOutsideProject.errorDescription, "Файл находится вне выбранного проекта.")
+        XCTAssertNotNil(WorkspaceError.fileTooLarge.errorDescription)
+    }
+
+    func testProviderRequiresHTTPSExceptLoopback() {
+        XCTAssertNotNil(OpenAICompatibleProvider.validatedBaseURL("https://api.example.com/v1"))
+        XCTAssertNotNil(OpenAICompatibleProvider.validatedBaseURL("http://localhost:11434/v1"))
+        XCTAssertNil(OpenAICompatibleProvider.validatedBaseURL("http://api.example.com/v1"))
+        XCTAssertNil(OpenAICompatibleProvider.validatedBaseURL("file:///tmp/provider"))
+        XCTAssertNil(OpenAICompatibleProvider.validatedBaseURL("https://user:password@api.example.com/v1"))
+    }
+
+    @MainActor
+    func testWorkspaceReadsImportedFileAndRejectsOutsideWrite() async throws {
+        let manager = FileManager.default
+        let source = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: source) }
+        let sourceFile = source.appendingPathComponent("hello.txt")
+        try Data("hello".utf8).write(to: sourceFile)
+
+        let workspace = WorkspaceStore()
+        workspace.importFolder(from: source)
+        let deadline = Date().addingTimeInterval(10)
+        while workspace.isImporting && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(workspace.isImporting)
+        let importedRoot = try XCTUnwrap(workspace.projectURL)
+        defer { try? manager.removeItem(at: importedRoot) }
+        let importedFile = importedRoot.appendingPathComponent("hello.txt")
+        XCTAssertEqual(try workspace.read(importedFile), "hello")
+        XCTAssertThrowsError(try workspace.save("changed", to: sourceFile))
+        XCTAssertEqual(try String(contentsOf: sourceFile, encoding: .utf8), "hello")
+    }
+
+    @MainActor
+    func testCreateRenameDeleteAndContentSearch() async throws {
+        let manager = FileManager.default
+        let source = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: source) }
+        try Data("let answer = 42\n".utf8).write(to: source.appendingPathComponent("main.swift"))
+
+        let workspace = WorkspaceStore()
+        workspace.importFolder(from: source)
+        let deadline = Date().addingTimeInterval(10)
+        while workspace.isImporting && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        let root = try XCTUnwrap(workspace.projectURL)
+        defer { try? manager.removeItem(at: root) }
+
+        let created = try workspace.createFile(named: "notes.md")
+        XCTAssertEqual(created.lastPathComponent, "notes.md")
+        try workspace.save("swift testing", to: created)
+        XCTAssertEqual(workspace.search("answer").count, 1)
+        try workspace.rename(created, to: "notes2.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("notes2.md").path))
+        try workspace.delete(root.appendingPathComponent("notes2.md"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("notes2.md").path))
+        XCTAssertThrowsError(try workspace.createFile(named: "../escape.swift"))
+    }
+}
+
+final class AgentEngineTests: XCTestCase {
+    func testExtractsBalancedJSONObject() {
+        let text = "Ответ: {\"steps\":[{\"title\":\"Шаг\"}],\"final\":\"готово\"}end"
+        let object = AgentJSON.extractObject(text)
+        XCTAssertEqual(object, "{\"steps\":[{\"title\":\"Шаг\"}],\"final\":\"готово\"}")
+    }
+
+    func testParsesToolCall() {
+        let text = "{\"tool\":{\"name\":\"write_file\",\"args\":{\"path\":\"a.txt\",\"text\":\"hi\"}},\"final\":\"ok\"}"
+        let parsed = AgentJSON.parse(text)
+        XCTAssertEqual(parsed.tool?.name, .writeFile)
+        XCTAssertEqual(parsed.tool?.args["path"], "a.txt")
+        XCTAssertEqual(parsed.final, "ok")
+    }
+
+    func testFallsBackToRawText() {
+        let parsed = AgentJSON.parse("обычный ответ без JSON")
+        XCTAssertEqual(parsed.final, "обычный ответ без JSON")
+        XCTAssertNil(parsed.tool)
+    }
+}
+
+@MainActor
+final class ProviderStoreTests: XCTestCase {
+    func testPresetsCoverRequestedProviders() {
+        let ids = Set(ProviderPresets.all.map(\.id))
+        for required in ["openai", "anthropic", "gemini", "deepseek", "qwen", "openrouter",
+                         "together", "groq", "mistral", "xai", "cohere", "ollama", "lmstudio", "custom"] {
+            XCTAssertTrue(ids.contains(required), "Missing preset: \(required)")
+        }
+    }
+
+    func testRouterResolvesPrimaryThenFallback() {
+        let store = ProviderStore()
+        let first = ModelDescriptor(id: "a", providerID: "openai", name: "A", context: nil,
+                                    supportsTools: true, supportsVision: false, supportsReasoning: false,
+                                    supportsStreaming: true, inputCost: nil, outputCost: nil)
+        let second = ModelDescriptor(id: "b", providerID: "openai", name: "B", context: nil,
+                                     supportsTools: false, supportsVision: false, supportsReasoning: false,
+                                     supportsStreaming: true, inputCost: nil, outputCost: nil)
+        store.models = [first, second]
+        let profile = RouterProfile(id: "t", name: "T", primary: "openai/a", fallback: "openai/b",
+                                    complex: "", fast: "", code: "", analysis: "")
+        XCTAssertEqual(store.resolve("openai/a", profile: profile)?.id, "a")
+        XCTAssertEqual(store.resolve("missing", profile: profile)?.id, "a")
+        store.profiles = [RouterProfile(id: "t", name: "T", primary: "", fallback: "openai/b",
+                                        complex: "", fast: "", code: "", analysis: "")]
+        XCTAssertEqual(store.resolve("missing")?.id, "b")
+    }
+}

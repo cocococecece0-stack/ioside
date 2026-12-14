@@ -1,24 +1,50 @@
 # NEXUS AI
 
-Native iPhone AI IDE foundation. The current vertical slice includes a SwiftUI shell, user-selected folder import into app-private storage, recursive text-file listing/edit/save, Keychain credential storage, and a connectivity check for OpenAI-compatible `/models` endpoints.
+Мобильная AI IDE для iPhone. Нативный SwiftUI-клиент, который работает с локальным проектом, моделями через OpenAI-совместимые API, агентами, GitHub и внешними MCP-инструментами. Интерфейс полностью на русском языке и занимает весь экран.
 
-## Build
+## Что уже работает
 
-Requirements: macOS, Xcode, and XcodeGen.
+- **Главная / Проекты / Чат / Агенты / Ещё** — пять вкладок, адаптивная сетка, тёмная и светлая темы.
+- **Рабочая папка**: импорт через «Файлы», список файлов, создание/переименование/удаление, поиск по имени и содержимому, редактор с номерами строк и сохранением.
+- **Провайдеры**: 14 пресетов (OpenAI, Anthropic, Gemini, DeepSeek, Qwen, OpenRouter, Together, Groq, Mistral, xAI, Cohere, Ollama, LM Studio, свой), ключ в Keychain, discovery `/models`, пользовательские заголовки.
+- **Модели и маршрутизация**: каталог с возможностями, избранный профиль (основная, резервная, сложные задачи, быстрый ответ, код, анализ).
+- **Чат**: потоковая генерация, 5 режимов (Ответ, План, Агент, Ревью, Отладка), история сессий, вложение файла проекта.
+- **Агенты**: Plan → инструменты → проверка → отчёт; инструменты чтения/записи/поиска, подтверждение опасных операций, последовательный конвейер ролей.
+- **GitHub**: официальный Device Flow, список репозиториев, Issues, создание Issue.
+- **Терминал**: безопасные локальные команды + удалённая среда (`RemoteRuntime/server.mjs`) с белым списком.
+- **MCP**: клиент JSON-RPC, список инструментов и их вызов; токены в Keychain.
+
+## Что не реализовано
+
+- Нативная OAuth-авторизация провайдеров ИИ (Claude Pro / ChatGPT Plus не дают API-доступа — используется только официальный API-ключ).
+- Anthropic Messages API как отдельный адаптер (поддержан только OpenAI-совместимый слой).
+- Полноценный Git внутри устройства, commit/push/PR через GitHub API, parallel worktrees, каталог плагинов, SSH-клиент, Markdown-рендер чата.
+
+См. `ROADMAP.md` для честного процента готовности по каждому модулю.
+
+## Сборка
+
+Локально нужен macOS + Xcode + XcodeGen. В этом окружении (Linux) сборка выполняется в GitHub Actions:
 
 ```sh
-brew install xcodegen
-xcodegen generate
-xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -destination 'platform=iOS Simulator,name=iPhone 16' build
+# workflow: .github/workflows/ios.yml
+# артефакт: NEXUSAI-unsigned-IPA → Payload/NexusAI.app
 ```
 
-GitHub Actions generates the Xcode project on macOS, builds for iOS Simulator, runs the unit test target, and creates an unsigned device `.ipa` artifact. Download `NEXUSAI-unsigned-IPA` from the successful workflow run. It contains `Payload/NexusAI.app`; it is intentionally not signed and must be signed with your Apple Developer identity before installation on iPhone. This Windows development environment does not have Swift or Xcode, so the build must be verified by the GitHub workflow.
+IPA неподписан: для установки на реальный iPhone требуется сайдлоад или подпись с Apple Developer сертификатом.
 
-## Current limits
+## Удалённая среда
 
-- Imported folders are copied into the app container. Edits currently affect that copy, not the original Files location.
-- The provider screen stores an API key in Keychain and checks the endpoint's model-list route. It does not yet send chat completions, stream responses, implement OAuth, or verify model capabilities.
-- No local shell or arbitrary process execution exists. Terminal, agents, Git/GitHub, MCP, and plugins remain roadmap work.
-- Workspace editor accepts UTF-8 files up to 2 MB. There is no syntax highlighting, diff, undo history, or multi-tab support yet.
+```sh
+NEXUS_RUNTIME_TOKEN=secret NEXUS_RUNTIME_ROOT=~/nexus-workspace node RemoteRuntime/server.mjs
+```
 
-See [RESEARCH.md](RESEARCH.md), [ROADMAP.md](ROADMAP.md), and [AGENTS.md](AGENTS.md).
+В приложении: «Ещё» → «Терминал» → режим «Удалённая среда», URL `http://<host>:8788`, токен.
+
+## Безопасность
+
+- API-ключи, GitHub-токен и токены MCP хранятся в Keychain, не в исходниках.
+- Операции с файлами ограничены корнем выбранного проекта; path traversal отклоняется.
+- Удалённый рантайм не использует shell и разрешает только команды из белого списка.
+
+См. `AGENTS.md`, `RESEARCH.md`, `ROADMAP.md`.

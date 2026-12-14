@@ -50,6 +50,18 @@ Official source references: [OpenCode](https://github.com/anomalyco/opencode), [
 
 ChatGPT Plus/Pro and Claude Pro subscriptions do not automatically imply API entitlements. Consumer app login must not be mislabeled as API auth. Only ship provider login flows documented for external clients. Never collect provider passwords. For the initial vertical slice, an API-compatible endpoint and user-supplied API key are the supported path; additional first-party adapters require per-provider policy and API review.
 
+## Stage 0 revision (14 декабря 2026)
+
+Повторная сверка с целями проекта и уточнение архитектурных решений:
+
+- Адаптеры провайдеров: выбран единый OpenAI-совместимый транспорт с конфигурируемыми `baseURL`, заголовками и ключом из Keychain. Это покрывает OpenAI, Gemini (OpenAI-совместимый endpoint), DeepSeek, Qwen, OpenRouter, Together, Groq, Mistral, xAI, Ollama, LM Studio и пользовательские роутеры без копирования чужого кода. Anthropic Messages API требует отдельного адаптера — в текущем релизе поддержан только совместимый слой.
+- Агентный цикл: Plan → Context → Tool → Verify → Report. Инструменты объявлены явно и ограничены выбранным корнем проекта. Модель не может произвольно выполнять код: доступен фиксированный набор инструментов с подтверждением опасных операций.
+- Мультиагент: последовательный конвейер ролей с передачей структурированного отчёта. Одновременная запись в один файл исключена сериализацией: агенты выполняются по очереди. Изолированные worktree-ы — следующий этап.
+- Терминал: локальный безопасный набор команд (без `fork/exec`) и удалённая среда с белым списком команд и запретом shell-метасимволов (`RemoteRuntime/server.mjs`). Нативная реализация SSH-клиента третьей стороной остаётся вне текущего этапа.
+- GitHub: официальный Device Flow через `github/login/device/code` и `login/oauth/access_token`, пользовательский Client ID, токен в Keychain. Подписки ChatGPT/Claude не приравниваются к API-доступу.
+- MCP: клиент JSON-RPC по HTTP с явным списком инструментов и таймаутами. Серверы работают вне приложения.
+- Лицензии: повторно подтверждено — исходный код upstream-проектов не копировался. Использованы только протоколы и общедоступные API-контракты; при включении библиотек нужно сохранить NOTICE.
+
 ## Research limitations
 
 This stage did not clone or audit complete source trees, transitive dependency licenses, OAuth policies for every named provider, or every platform capability. No upstream code is included. Before integrating a library, record the exact version, license, notices, and security posture.

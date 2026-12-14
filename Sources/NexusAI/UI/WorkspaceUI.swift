@@ -1,0 +1,331 @@
+import SwiftUI
+import UIKit
+
+struct WorkspaceView: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    @State private var importing = false
+    @State private var search = ""
+    @State private var searchHits: [WorkspaceStore.SearchHit] = []
+    @State private var newItemName = ""
+    @State private var newItemIsFolder = false
+    @State private var showNewItem = false
+    @State private var renamingURL: URL?
+    @State private var renameText = ""
+    @State private var deleteURL: URL?
+
+    private var visibleFiles: [URL] {
+        search.isEmpty ? state.workspace.files : state.workspace.files.filter {
+            $0.lastPathComponent.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if state.workspace.projectURL == nil {
+                emptyWorkspace
+            } else {
+                fileList
+            }
+        }
+        .nexusBackground()
+        .navigationTitle(state.workspace.projectURL?.lastPathComponent ?? L10n.projects)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { showNewItem = true; newItemIsFolder = false } label: { Label(L10n.newFile, systemImage: "doc.badge.plus") }
+                    Button { showNewItem = true; newItemIsFolder = true } label: { Label(L10n.newFolder, systemImage: "folder.badge.plus") }
+                    Button { importing = true } label: { Label("Импортировать папку", systemImage: "square.and.arrow.down") }
+                } label: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
+            if case .success(let urls) = result, let first = urls.first {
+                state.workspace.importFolder(from: first)
+            }
+        }
+        .alert("Ошибка", isPresented: Binding(get: { state.workspace.errorMessage != nil },
+                                             set: { if !$0 { state.workspace.errorMessage = nil } })) {
+            Button(L10n.ok, role: .cancel) { state.workspace.errorMessage = nil }
+        } message: { Text(state.workspace.errorMessage ?? "") }
+        .sheet(isPresented: $showNewItem) { newItemSheet }
+        .alert("Переименовать", isPresented: Binding(get: { renamingURL != nil }, set: { if !$0 { renamingURL = nil } })) {
+            TextField("Имя", text: $renameText)
+            Button(L10n.save) {
+                if let url = renamingURL { try? state.workspace.rename(url, to: renameText) }
+                renamingURL = nil
+            }
+            Button(L10n.cancel, role: .cancel) { renamingURL = nil }
+        }
+        .alert(L10n.confirmDelete, isPresented: Binding(get: { deleteURL != nil }, set: { if !$0 { deleteURL = nil } })) {
+            Button(L10n.yesDelete, role: .destructive) {
+                if let url = deleteURL { try? state.workspace.delete(url) }
+                deleteURL = nil
+            }
+            Button(L10n.cancel, role: .cancel) { deleteURL = nil }
+        }
+    }
+
+    private var emptyWorkspace: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.accent)
+                    .frame(width: 64, height: 64).background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
+                Text("Откройте свой проект").font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("Выберите папку в «Файлы». NEXUS создаст приватную копию на этом iPhone и позволит редактировать файлы.")
+                    .font(.subheadline).foregroundStyle(Theme.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                PrimaryButton(title: "Выбрать папку", icon: "folder", busy: state.workspace.isImporting) { importing = true }
+                Text("Оригинальная папка не изменяется.")
+                    .font(.caption).foregroundStyle(Theme.muted(scheme))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+    }
+
+    private var fileList: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted(scheme))
+                    TextField(L10n.searchFiles, text: $search)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") } }
+                }
+                .padding(.horizontal, 13).frame(height: 46)
+                .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(Theme.border(scheme), lineWidth: 1))
+
+                HStack {
+                    SectionTitle(title: "\(L10n.files) · \(visibleFiles.count)")
+                    Spacer()
+                    Button { Task { searchHits = state.workspace.search(search) } } label: {
+                        Text(L10n.searchCode).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    }.disabled(search.isEmpty)
+                }
+
+                if !searchHits.isEmpty {
+                    Panel {
+                        SectionTitle(title: "Совпадения")
+                        ForEach(searchHits) { hit in
+                            NavigationLink { FileEditorView(fileURL: hit.url, initialLine: hit.line) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(state.workspace.relativePath(hit.url)):\(hit.line)")
+                                        .font(.caption.monospaced()).foregroundStyle(Theme.accent)
+                                    Text(hit.text).font(.caption).lineLimit(2).foregroundStyle(Theme.muted(scheme))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, 5)
+                        }
+                    }
+                }
+
+                LazyVStack(spacing: 0) {
+                    ForEach(visibleFiles, id: \.self) { url in
+                        NavigationLink { FileEditorView(fileURL: url) } label: { fileRow(url) }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) { deleteURL = url } label: { Label(L10n.delete, systemImage: "trash") }
+                                Button { renamingURL = url; renameText = url.lastPathComponent } label: { Label(L10n.rename, systemImage: "pencil") }
+                                    .tint(Theme.accent)
+                            }
+                        Divider().background(Theme.border(scheme)).padding(.leading, 56)
+                    }
+                }
+                .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.border(scheme), lineWidth: 1))
+            }
+            .padding(16)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func fileRow(_ url: URL) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: icon(for: url.pathExtension)).font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(color(for: url.pathExtension))
+                .frame(width: 34, height: 34).background(color(for: url.pathExtension).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(url.lastPathComponent).font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .lineLimit(1).truncationMode(.middle)
+                Text((state.workspace.relativePath(url) as NSString).deletingLastPathComponent)
+                    .font(.caption2).foregroundStyle(Theme.muted(scheme)).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.muted(scheme))
+        }
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .contentShape(Rectangle())
+    }
+
+    private var newItemSheet: some View {
+        NavigationStack {
+            Form {
+                TextField("Имя", text: $newItemName).autocapitalization(.none)
+                Picker("Тип", selection: $newItemIsFolder) {
+                    Text(L10n.newFile).tag(false)
+                    Text(L10n.newFolder).tag(true)
+                }
+                .pickerStyle(.segmented)
+                Button(L10n.create) {
+                    do {
+                        if newItemIsFolder { _ = try state.workspace.createFolder(named: newItemName) }
+                        else { _ = try state.workspace.createFile(named: newItemName) }
+                        showNewItem = false
+                        newItemName = ""
+                    } catch { state.workspace.errorMessage = error.localizedDescription }
+                }
+            }
+            .navigationTitle(newItemIsFolder ? L10n.newFolder : L10n.newFile)
+            .toolbar { Button(L10n.cancel) { showNewItem = false } }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func icon(for ext: String) -> String {
+        switch ext.lowercased() {
+        case "swift": "swift"
+        case "md", "txt": "doc.text"
+        case "json", "yaml", "yml", "toml": "curlybraces"
+        case "png", "jpg", "jpeg", "svg": "photo"
+        case "js", "jsx", "ts", "tsx", "py", "rb", "go", "rs": "chevron.left.forwardslash.chevron.right"
+        case "sh": "terminal"
+        default: "doc.plaintext"
+        }
+    }
+
+    private func color(for ext: String) -> Color {
+        switch ext.lowercased() {
+        case "swift": .orange
+        case "md", "txt": .blue
+        case "json", "yaml", "yml", "toml": .purple
+        case "js", "jsx", "ts", "tsx": .yellow
+        case "py": .green
+        default: Theme.accent
+        }
+    }
+}
+
+// MARK: - Full screen editor
+
+struct FileEditorView: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    let fileURL: URL
+    var initialLine: Int? = nil
+
+    @State private var text = ""
+    @State private var original = ""
+    @State private var status = ""
+    @State private var showFind = false
+    @State private var findText = ""
+    @FocusState private var editorFocused: Bool
+
+    private var isDirty: Bool { text != original }
+    private var lines: [String] { text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                    .frame(width: 30, height: 30).background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(fileURL.lastPathComponent).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(state.workspace.relativePath(fileURL)).font(.caption2).foregroundStyle(Theme.muted(scheme)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if isDirty { StatusDot(active: false) }
+                Button { showFind.toggle() } label: { Image(systemName: "magnifyingglass") }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(Theme.surface(scheme))
+
+            if showFind {
+                HStack {
+                    TextField("Найти в файле", text: $findText).autocapitalization(.never)
+                    Button("Найти") { findNext() }
+                    Button { showFind = false } label: { Image(systemName: "xmark") }
+                }
+                .font(.caption).padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Theme.surface2(scheme))
+            }
+
+            Divider().background(Theme.border(scheme))
+
+            GeometryReader { geo in
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(lines.indices, id: \.self) { index in
+                            Text("\(index + 1)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.muted(scheme).opacity(0.65))
+                                .frame(width: 36, alignment: .trailing)
+                                .padding(.vertical, 1)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .background(Theme.surface2(scheme))
+
+                    TextEditor(text: $text)
+                        .font(.system(size: 13, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .focused($editorFocused)
+                        .padding(.leading, 8)
+                        .padding(.top, 5)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background(scheme))
+                        .accessibilityLabel("Редактор кода")
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+
+            HStack(spacing: 12) {
+                Text("UTF-8")
+                Text("\(lines.count) строк")
+                if !status.isEmpty { Text(status).lineLimit(1) }
+                Spacer()
+                Text((fileURL.pathExtension as NSString).uppercased()).fontWeight(.bold)
+            }
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .foregroundStyle(Theme.muted(scheme))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Theme.surface(scheme))
+        }
+        .nexusBackground()
+        .navigationTitle(fileURL.lastPathComponent)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.save) {
+                    do {
+                        try state.workspace.save(text, to: fileURL)
+                        original = text
+                        status = L10n.saved
+                    } catch { status = error.localizedDescription }
+                }
+                .fontWeight(.semibold).disabled(!isDirty)
+            }
+        }
+        .task {
+            do {
+                text = try state.workspace.read(fileURL)
+                original = text
+                status = ""
+                if let initialLine { await scrollTo(line: initialLine) }
+            } catch { status = error.localizedDescription }
+        }
+    }
+
+    private func findNext() {
+        guard !findText.isEmpty, let range = text.range(of: findText, options: .caseInsensitive) else { return }
+        editorFocused = true
+        status = "Найдено на строке \(text[..<range.lowerBound].filter { $0 == "\n" }.count + 1)"
+    }
+
+    private func scrollTo(line: Int) {
+        status = "Переход к строке \(line)"
+    }
+}

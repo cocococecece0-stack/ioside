@@ -1,0 +1,225 @@
+import Foundation
+
+enum AgentRole: String, CaseIterable, Identifiable, Sendable {
+    case architect, developer, reviewer, tester, researcher
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .architect: L10n.architect
+        case .developer: L10n.developer
+        case .reviewer: L10n.reviewer
+        case .tester: L10n.tester
+        case .researcher: L10n.researcher
+        }
+    }
+
+    var system: String {
+        switch self {
+        case .architect: "Ты архитектор ПО. Изучи проект, найди проблемы и предложи конкретный план. Отвечай только JSON."
+        case .developer: "Ты разработчик. Выполняй изменения файлов строго по плану. Отвечай только JSON."
+        case .reviewer: "Ты ревьюер. Проверяй изменения, ищи ошибки и опиши их. Отвечай только JSON."
+        case .tester: "Ты тестировщик. Предлагай и запускай доступные проверки, честно сообщай о провалах. Отвечай только JSON."
+        case .researcher: "Ты исследователь. Анализируй документацию и код, возвращай факты. Отвечай только JSON."
+        }
+    }
+}
+
+struct AgentStep: Identifiable, Sendable {
+    let id = UUID()
+    var title: String
+    var detail: String = ""
+    var status: String = "ожидание"
+}
+
+struct AgentRun: Identifiable, Sendable {
+    let id = UUID()
+    var task: String
+    var steps: [AgentStep] = []
+    var changedFiles: [String] = []
+    var report: String = ""
+    var finished = false
+}
+
+enum AgentTool: String, Sendable {
+    case readFile = "read_file"
+    case writeFile = "write_file"
+    case createFile = "create_file"
+    case listDirectory = "list_directory"
+    case searchFiles = "search_files"
+    case deleteFile = "delete_file"
+    case finish = "finish"
+}
+
+@MainActor
+final class AgentEngine: ObservableObject {
+    @Published var runs: [AgentRun] = []
+    @Published var isRunning = false
+    @Published var errorMessage: String?
+    @Published var pendingApproval: (title: String, approve: () -> Void, reject: () -> Void)?
+
+    private let workspace: WorkspaceStore
+    private let provider: ProviderStore
+    init(workspace: WorkspaceStore, provider: ProviderStore) {
+        self.workspace = workspace
+        self.provider = provider
+    }
+
+    func start(task: String, roles: [AgentRole], autoApprove: Bool) async {
+        guard !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        isRunning = true
+        errorMessage = nil
+        defer { isRunning = false }
+        var context = "Задача пользователя: \(task)\n\nКонтекст проекта:\n\(projectSummary())"
+        var previousReport = ""
+
+        for role in roles {
+            var run = AgentRun(task: "\(role.title): \(task)")
+            runs.insert(run, at: 0)
+            do {
+                let client = makeClient()
+                let system = role.system + "\n\nФормат ответа: {\"steps\":[{\"title\":\"...\"}],\"tool\":{\"name\":\"...\",\"args\":{\"path\":\"...\",\"text\":\"...\"}},\"final\":\"...\"}. Доступные инструменты: read_file, write_file, create_file, list_directory, search_files, delete_file, finish."
+                let prompt = "\(system)\n\n\(context)\n\(previousReport.isEmpty ? "" : "Отчёт предыдущего агента: \(previousReport)")"
+                let result = try await client.complete(model: provider.selectedModel?.id ?? "", messages: [.init(role: "system", content: prompt), .init(role: "user", content: task)])
+                let envelope = AgentJSON.parse(result.text)
+                run.steps = envelope.steps.map { AgentStep(title: $0, status: "выполнено") }
+                if let call = envelope.tool {
+                    let outcome = await apply(call, autoApprove: autoApprove)
+                    run.changedFiles = outcome.changedFiles
+                    run.steps.append(AgentStep(title: "Инструмент \(call.name.rawValue)", detail: outcome.detail, status: outcome.ok ? "выполнено" : "ошибка"))
+                }
+                run.report = envelope.final.isEmpty ? result.text : envelope.final
+                previousReport = run.report
+                context += "\n\nРезультат \(role.title): \(run.report)"
+            } catch {
+                run.report = "Ошибка агента: \(error.localizedDescription)"
+                errorMessage = run.report
+            }
+            run.finished = true
+            if let index = runs.firstIndex(where: { $0.id == run.id }) { runs[index] = run }
+        }
+    }
+
+    func stop() {
+        isRunning = false
+        errorMessage = "Выполнение остановлено пользователем."
+    }
+
+    private func makeClient() -> LLMClient {
+        LLMClient(baseURL: provider.baseURL, apiKey: provider.key() ?? "",
+                  headers: provider.headers(for: provider.selectedProviderID))
+    }
+
+    private func projectSummary() -> String {
+        guard let root = workspace.projectURL else { return "Проект не открыт." }
+        let names = workspace.files.prefix(60).map { workspace.relativePath($0) }
+        return "Корень: \(root.lastPathComponent)\nФайлы (\(workspace.files.count)):\n\(names.joined(separator: "\n"))"
+    }
+
+    private func apply(_ call: ToolCall, autoApprove: Bool) async -> (ok: Bool, detail: String, changedFiles: [String]) {
+        let path = call.args["path"] ?? ""
+        let target = workspace.projectURL?.appendingPathComponent(path)
+        switch call.name {
+        case .readFile, .listDirectory, .searchFiles, .finish:
+            guard let target else { return (false, "Путь вне проекта", []) }
+            if call.name == .readFile {
+                do { return (true, String(try workspace.read(target).prefix(4000)), []) }
+                catch { return (false, error.localizedDescription, []) }
+            }
+            if call.name == .searchFiles {
+                let hits = workspace.search(path)
+                return (true, hits.prefix(20).map { "\(workspace.relativePath($0.url)):\($0.line) \($0.text)" }.joined(separator: "\n"), [])
+            }
+            let list = workspace.files.prefix(80).map { workspace.relativePath($0) }
+            return (true, list.joined(separator: "\n"), [])
+
+        case .writeFile, .createFile, .deleteFile:
+            guard let target else { return (false, "Путь вне проекта", []) }
+            let description = call.name == .deleteFile ? "Удалить \(path)?" : "Изменить \(path)?"
+            if !autoApprove {
+                let approved = await withCheckedContinuation { continuation in
+                    pendingApproval = (description, { continuation.resume(returning: true) }, { continuation.resume(returning: false) })
+                }
+                pendingApproval = nil
+                guard approved else { return (false, "Пользователь отклонил операцию", []) }
+            }
+            do {
+                if call.name == .deleteFile {
+                    try workspace.delete(target)
+                    return (true, "Файл удалён", [path])
+                }
+                let text = call.args["text"] ?? ""
+                if FileManager.default.fileExists(atPath: target.path) {
+                    try workspace.save(text, to: target)
+                } else {
+                    _ = try workspace.createFile(named: (target.lastPathComponent as NSString).lastPathComponent,
+                                                  in: target.deletingLastPathComponent())
+                    try workspace.save(text, to: target)
+                }
+                return (true, "Записано \(text.count) символов", [path])
+            } catch {
+                return (false, error.localizedDescription, [])
+            }
+        }
+    }
+}
+
+struct ToolCall: Sendable {
+    let name: AgentTool
+    let args: [String: String]
+}
+
+enum AgentJSON {
+    struct Parsed {
+        var steps: [String] = []
+        var tool: ToolCall?
+        var final: String = ""
+    }
+
+    static func parse(_ text: String) -> Parsed {
+        var result = Parsed()
+        guard let data = extractObject(text)?.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            result.final = text
+            return result
+        }
+        if let steps = object["steps"] as? [[String: Any]] {
+            result.steps = steps.compactMap { $0["title"] as? String }
+        }
+        if let tool = object["tool"] as? [String: Any],
+           let name = tool["name"] as? String,
+           let kind = AgentTool(rawValue: name) {
+            var args: [String: String] = [:]
+            if let raw = tool["args"] as? [String: Any] {
+                for (key, value) in raw { args[key] = "\(value)" }
+            }
+            result.tool = ToolCall(name: kind, args: args)
+        }
+        result.final = object["final"] as? String ?? ""
+        return result
+    }
+
+    /// Extracts the first balanced JSON object from a model response.
+    static func extractObject(_ text: String) -> String? {
+        guard let start = text.firstIndex(of: "{") else { return nil }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for index in text[start...].indices {
+            let char = text[index]
+            if inString {
+                if escaped { escaped = false }
+                else if char == "\\" { escaped = true }
+                else if char == "\"" { inString = false }
+                continue
+            }
+            if char == "\"" { inString = true }
+            else if char == "{" { depth += 1 }
+            else if char == "}" {
+                depth -= 1
+                if depth == 0 { return String(text[start...index]) }
+            }
+        }
+        return nil
+    }
+}

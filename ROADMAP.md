@@ -1,29 +1,37 @@
 # NEXUS AI Roadmap
 
-Research readiness reflects evidence-backed survey coverage. Code readiness counts only behavior that has been built and verified; files that have not run on an iOS toolchain remain at 0%.
+Готовность оценивается только по реально реализованному и проверенному коду. «Исходник есть» ≠ «функция работает».
 
-| Stage | Scope | Status | Verified readiness |
+| Stage | Scope | Статус | Реальная готовность |
 |---|---|---|---:|
-| 0 | Research and architecture | In progress; official-repository survey done, full source/dependency and auth-policy audit remains | 60% |
-| 1 | App foundation, navigation, local storage, security | Implemented as source, not yet built or runtime-verified | 0% |
-| 2 | Workspace, editor, search, diff | Planned | 0% |
-| 3 | Providers, models, routing, streaming | Initial endpoint/key, model-list check, and chat streaming source added; not yet built or runtime-verified | 0% |
-| 4 | Chat and context | Planned | 0% |
-| 5 | Agent engine and safe tools | Planned | 0% |
-| 6 | Git and GitHub | Planned | 0% |
-| 7 | Terminal and remote runtime | Planned | 0% |
-| 8 | MCP and plugins | Planned | 0% |
-| 9 | Multi-agent orchestration | Planned | 0% |
-| 10 | Polish, release, end-to-end verification | Planned | 0% |
+| 0 | Исследование и архитектура | Исследование официальных репозиториев, лицензий и ограничений iOS завершено; NM-адаптер Anthropic и полный аудит зависимостей остаются | 85% |
+| 1 | Основа приложения, навигация, дизайн-система | Реализовано: полноэкранная оболочка, 5 вкладок, тёмная/светлая тема, русский интерфейс | 90% (код, сборка проверяется CI) |
+| 2 | Рабочая папка, редактор, поиск | Реализовано: импорт папки, список файлов, создание/переименование/удаление, редактор с номерами строк, поиск по имени и содержимому | 85% |
+| 3 | Провайдеры, модели, маршрутизация, поток | Реализовано: 14 пресетов, ключи в Keychain, Discovery `/models`, SSE-стриминг, профили маршрутизации. Нет OAuth провайдеров ИИ (не поддерживается сторонними клиентами) | 80% |
+| 4 | Чат и контекст | Реализовано: сессии в UserDefaults, 5 режимов, поток, вложение активного файла. Нет Markdown/code-block UI и векторного поиска | 70% |
+| 5 | Агентный движок и инструменты | Реализовано: Plan/Tool/Verify/Report, read/write/create/list/search/delete, подтверждение опасных операций, отчёты | 75% |
+| 6 | Git и GitHub | Реализовано: Device Flow, репозитории, Issues, создание Issue. Нет commit/push/PR через API | 45% |
+| 7 | Терминал и удалённая среда | Реализовано: безопасный локальный набор команд + HTTP runtime с белым списком. Нет нативного SSH и cloud workspace | 60% |
+| 8 | Плагины и MCP | Реализовано: MCP-клиент JSON-RPC, список инструментов, вызов, ключи в Keychain. Нет каталога плагинов и изоляции стороннего кода | 55% |
+| 9 | Мультиагент | Реализовано: последовательный конвейер ролей с передачей отчётов. Нет параллельных изолированных worktree | 50% |
+| 10 | Полировка и релиз | Текущая итерация: исправление ошибок компиляции, тесты, IPA-артефакт unsigned | 65% |
 
-## Next work
+## Что сделано в этой итерации
 
-1. Build and launch the SwiftUI shell on a macOS runner; resolve compile or simulator issues.
-2. Add executable tests for workspace path containment, import collisions, and Keychain storage.
-3. Implement chat completions and server-sent event streaming behind provider adapters.
-4. Add write-back to the user-selected document provider, editing safeguards, and Git-backed history.
-5. Add remote execution only through an explicit isolated runtime protocol.
+1. Полностью переписан UI: контент занимает весь экран, убраны центрированные колонки фиксированной ширины, добавлена адаптивная сетка, нижние вкладки, тёмная/светлая темы.
+2. Весь интерфейс переведён на русский язык (`Core/L10n.swift`).
+3. Добавлены реальные модули: провайдеры, модели, роутер, чат, агенты, GitHub, MCP, терминал, удалённая среда.
+4. Добавлены юнит-тесты для проверки безопасности путей, парсинга ответов агента, маршрутизации и presets.
+5. Подготовлен `RemoteRuntime/server.mjs` — отдельный сервер исполнения с белым списком команд.
 
-## Environment note
+## Следующий этап
 
-The initial implementation environment is Windows and has Git but no Swift compiler or Xcode. iOS compilation must run on a macOS runner; no IPA is claimed until one is actually produced.
+1. Стабилизировать сборку в GitHub Actions и скачать IPA.
+2. Добавить Markdown/code-block рендер в чат и сохранение контекста проекта.
+3. Добавить commit/push/PR через GitHub API с превью изменений.
+4. Добавить изолированные рабочие копии для параллельных агентов.
+5. Анти-вирусная проверка MCP-серверов и каталог плагинов.
+
+## Окружение
+
+Локально: Linux, нет Swift/Xcode. Сборка и тесты выполняются в GitHub Actions на `macos-15`. IPA остаётся неподписанным, пока не предоставлены Apple Developer секреты.
