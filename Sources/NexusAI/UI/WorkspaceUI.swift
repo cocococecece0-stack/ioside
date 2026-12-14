@@ -29,8 +29,8 @@ struct WorkspaceView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarItems }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
-            if case .success(let urls) = result, let first = urls.first {
-                state.workspace.importFolder(from: first)
+            if case .success(let url) = result {
+                state.workspace.importFolder(from: url)
             }
         }
         .alert("Ошибка", isPresented: Binding(get: { state.workspace.errorMessage != nil },
