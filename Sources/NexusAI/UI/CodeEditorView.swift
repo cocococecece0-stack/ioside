@@ -81,7 +81,7 @@ struct CodeTextEditor: UIViewRepresentable {
 
         private func insert(_ value: String) {
             guard let view = textView, let range = view.selectedTextRange else { return }
-            view.replaceRange(range, withText: value)
+            view.replaceInputRange(range, withText: value)
             view.delegate?.textViewDidChange?(view)
         }
     }
