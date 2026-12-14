@@ -17,11 +17,25 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ai.nexus.ios
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/NexusAI/CppCore/BridgingHeader.h
     info:
       path: Info.plist
       properties:
         UILaunchScreen: {}
         CFBundleDisplayName: IIde
+        LSApplicationQueriesSchemes:
+          - http
+          - https
+          - mailto
+          - tel
+          - sms
+          - shortcuts
+          - facetime
+          - music
+          - maps
+          - app-prefs
+          - shareddocuments
+          - photos-redirect
   NexusAITests:
     type: bundle.unit-test
     platform: iOS

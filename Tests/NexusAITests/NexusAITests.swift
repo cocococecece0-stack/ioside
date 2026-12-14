@@ -304,3 +304,78 @@ final class WebAndGameTests: XCTestCase {
         XCTAssertTrue(diff.contains("  d"))
     }
 }
+
+final class PolyglotAndWorkspaceTests: XCTestCase {
+    func testNativeCoreMetrics() {
+        let metrics = NativeCoreBridge.analyze("func {\n  call(x)\n}\n")
+        XCTAssertEqual(metrics.lineCount, 3)
+        XCTAssertEqual(metrics.braceBalance, 0)
+        XCTAssertEqual(metrics.parenBalance, 0)
+        XCTAssertGreaterThan(metrics.wordCount, 0)
+        let broken = NativeCoreBridge.analyze("([")
+        XCTAssertEqual(broken.parenBalance, 1)
+        XCTAssertEqual(broken.bracketBalance, 1)
+    }
+
+    func testHubAnalyzeAndExecuteJS() {
+        let js = MultiLanguageEngineHub.language(id: "javascript")
+        XCTAssertNotNil(js)
+        let bad = MultiLanguageEngineHub.analyze(code: "if (x) {", language: js!)
+        XCTAssertFalse(bad.isEmpty)
+        let result = MultiLanguageEngineHub.executeLocally(code: "[1,2,3].map(x => x * 2).join(',')", language: js!)
+        XCTAssertTrue(result.executedLocally)
+        XCTAssertTrue(result.output.contains("2,4,6"), result.output)
+        XCTAssertEqual(MultiLanguageEngineHub.languages.count, LanguageRegistry.all.count)
+    }
+
+    @MainActor
+    func testCLIBundledJSTools() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iide-js-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cli = MultiEngineCLIRunner(projectRootProvider: { root })
+        let stats = await cli.run("js iideLineStats('a\\nb\\nc').lines")
+        XCTAssertTrue(stats.output.contains("3"), stats.output)
+        let slug = await cli.run("js iideSlugify('Hello World 2026')")
+        XCTAssertTrue(slug.output.contains("hello-world-2026"), slug.output)
+    }
+
+    @MainActor
+    func testSnapshotsAndRollback() throws {
+        let workspace = WorkspaceStore()
+        let url = try workspace.createFile(named: "snap-\(UUID().uuidString.prefix(6)).txt")
+        defer { try? workspace.delete(url) }
+        try workspace.save("версия один", to: url)
+        try workspace.save("версия два", to: url)
+        XCTAssertFalse(workspace.snapshots.isEmpty)
+        let message = workspace.rollbackLastChange()
+        XCTAssertTrue(message.contains("Откат"), message)
+        XCTAssertEqual(try workspace.read(url), "версия один")
+    }
+
+    @MainActor
+    func testAttachExternalPhoneFolder() throws {
+        let temp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iide-ext-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        try Data("print('hi')".utf8).write(to: temp.appendingPathComponent("main.lua"))
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let workspace = WorkspaceStore()
+        workspace.attachPhoneFolder(from: temp)
+        XCTAssertEqual(workspace.projectURL?.standardizedFileURL.path, temp.standardizedFileURL.path)
+        XCTAssertTrue(workspace.isExternalPhoneFolder)
+        XCTAssertFalse(workspace.folderDisplayName.isEmpty)
+        XCTAssertTrue(workspace.files.contains { $0.lastPathComponent == "main.lua" })
+        workspace.switchToLocalSandbox()
+        XCTAssertFalse(workspace.isExternalPhoneFolder)
+    }
+
+    func testWorkModesGateFileChanges() {
+        XCTAssertFalse(ChatAgentWorkMode.plan.allowsFileChanges)
+        XCTAssertTrue(ChatAgentWorkMode.build.allowsFileChanges)
+        XCTAssertTrue(ChatAgentWorkMode.plan.systemInstruction.contains("НЕ создавай"))
+        XCTAssertTrue(ChatAgentWorkMode.build.systemInstruction.contains("write_file"))
+    }
+}

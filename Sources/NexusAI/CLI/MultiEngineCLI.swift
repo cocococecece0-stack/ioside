@@ -163,6 +163,12 @@ final class MultiEngineCLIRunner: ObservableObject {
             }
         }
 
+        // Bundled JS toolkit (iideLineStats, iideSlugify, iideProjectSummary, ...)
+        if let toolURL = Bundle.main.url(forResource: "iide-tools", withExtension: "js"),
+           let toolSource = try? String(contentsOf: toolURL, encoding: .utf8) {
+            _ = ctx.evaluateScript(toolSource)
+        }
+
         var runtimeError: String?
         ctx.exceptionHandler = { _, exception in
             runtimeError = exception?.toString() ?? "Ошибка выполнения JS"
@@ -446,6 +452,11 @@ final class MultiEngineCLIRunner: ObservableObject {
             let stats = LanguageRegistry.lint(text, spec: spec)
             var lines = ["Язык: \(spec?.name ?? "не определён")", "Строк: \(stats.lineCount), пустых нет: \(stats.nonEmptyLines), TODO: \(stats.todoCount)"]
             lines.append(contentsOf: stats.warnings.isEmpty ? ["Предупреждений нет (локальная эвристика)."] : stats.warnings.map { "Предупреждение: \($0)" })
+            let native = NativeCoreBridge.analyze(text)
+            lines.append("NativeCore (C++): строк \(native.lineCount), слов \(native.wordCount), баланс скобок {}=\(native.braceBalance) ()=\(native.parenBalance) []=\(native.bracketBalance)")
+            let hub = MultiLanguageEngineHub.language(forFileURL: url)
+            let hubDiags = MultiLanguageEngineHub.analyze(code: text, language: hub)
+            lines.append("Hub \(hub.engine.rawValue): диагностик \(hubDiags.count)")
             return lines.joined(separator: "\n")
         case "server":
             let sub = (args.first ?? "status").lowercased()

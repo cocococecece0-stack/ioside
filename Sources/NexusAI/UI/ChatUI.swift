@@ -21,12 +21,21 @@ final class ChatStore: ObservableObject {
     @Published var sending = false
     @Published var error: String?
     @Published var mode = 0
+    @Published var workMode: ChatAgentWorkMode {
+        didSet { UserDefaults.standard.set(workMode.rawValue, forKey: "nexus.chat.workMode") }
+    }
     @Published var attachedFile: URL?
 
     private let defaults = UserDefaults.standard
     private let key = "nexus.chat.sessions"
 
     init() {
+        if let raw = UserDefaults.standard.string(forKey: "nexus.chat.workMode"),
+           let stored = ChatAgentWorkMode(rawValue: raw) {
+            self.workMode = stored
+        } else {
+            self.workMode = .build
+        }
         if let data = defaults.data(forKey: key),
            let decoded = try? JSONDecoder().decode([ChatSession].self, from: data) {
             sessions = decoded
@@ -49,7 +58,7 @@ final class ChatStore: ObservableObject {
         persist()
     }
 
-    func send(provider: ProviderStore, workspace: WorkspaceStore) async {
+    func send(provider: ProviderStore, workspace: WorkspaceStore, agent: AgentEngine, autoApproveTools: Bool) async {
         let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         guard let key = provider.key(), !key.isEmpty else {
@@ -71,7 +80,7 @@ final class ChatStore: ObservableObject {
         sending = true
         defer { sending = false }
 
-        var messages: [LLMMessage] = [.init(role: "system", content: systemPrompt(mode: mode))]
+        var messages: [LLMMessage] = [.init(role: "system", content: workMode.systemInstruction)]
         if let file = attachedFile, let content = try? workspace.read(file) {
             messages.append(.init(role: "system", content: "Активный файл: \(workspace.relativePath(file))\n\(content.prefix(12000))"))
         }
@@ -95,6 +104,20 @@ final class ChatStore: ObservableObject {
                 updated.lines[last].text = result.text
                 self.current = updated
             }
+            // Build mode: if the model asked for a tool (JSON envelope),
+            // execute it for real on the active project and report back.
+            if workMode == .build, let current = current,
+               let lastText = current.lines.last?.text,
+               let call = AgentJSON.parse(lastText).tool {
+                let outcome = await agent.apply(call, autoApprove: autoApproveTools)
+                var updated = self.current ?? current
+                var report = "[Инструмент \(call.name.rawValue)] " + outcome.detail
+                if !outcome.changedFiles.isEmpty {
+                    report += "\nИзменены файлы: " + outcome.changedFiles.joined(separator: ", ")
+                }
+                updated.lines.append(ChatLine(role: "assistant", text: report))
+                self.current = updated
+            }
             persist()
         } catch {
             self.error = error.localizedDescription
@@ -113,12 +136,11 @@ final class ChatStore: ObservableObject {
     }
 
     private func systemPrompt(mode: Int) -> String {
+        // Legacy shim: mode is superseded by workMode.
         switch mode {
-        case 1: return "Ты архитектор. Сначала дай структурированный план с шагами и рисками. Отвечай по-русски."
-        case 2: return "Ты агент по внесению изменений. Когда создаёшь или меняешь файл, выдавай его ПОЛНЫЙ код в блоке ```<язык> ... ``` — пользователь применит код кнопками под блоком прямо в проект. Отвечай по-русски."
-        case 3: return "Ты ревьюер кода. Находи ошибки, уязвимости и предлагай исправления. Отвечай по-русски."
-        case 4: return "Ты отладчик. Анализируй ошибки и предлагай проверяемые гипотезы. Отвечай по-русски."
-        default: return "Ты помощник разработчика. Отвечай кратко и по делу, на русском языке."
+        case 1: return ChatAgentWorkMode.plan.systemInstruction
+        case 2: return ChatAgentWorkMode.build.systemInstruction
+        default: return ChatAgentWorkMode.ask.systemInstruction
         }
     }
 
@@ -133,6 +155,7 @@ struct ChatView: View {
     @StateObject private var store = ChatStore()
     @State private var showSessions = false
     @State private var showModels = false
+    @State private var showFolderPicker = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -176,25 +199,65 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showSessions) { sessionsSheet }
         .sheet(isPresented: $showModels) { ModelsView() }
+        .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                state.workspace.attachPhoneFolder(from: url)
+            }
+        }
+        .alert("Подтверждение агента", isPresented: Binding(
+            get: { state.agent.pendingApproval != nil },
+            set: { if !$0 { state.agent.pendingApproval?.reject() } }
+        )) {
+            Button("Разрешить") { state.agent.pendingApproval?.approve() }
+            Button(L10n.cancel, role: .cancel) { state.agent.pendingApproval?.reject() }
+        } message: {
+            Text(state.agent.pendingApproval?.title ?? "")
+        }
     }
 
     private var header: some View {
+        VStack(spacing: 6) {
         HStack(spacing: 8) {
-            Menu {
-                ForEach(0..<L10n.modes.count, id: \.self) { index in
-                    Button { store.mode = index } label: {
-                        Label(L10n.modes[index], systemImage: store.mode == index ? "checkmark" : "")
-                    }
+            Picker("Режим", selection: Binding(get: { store.workMode }, set: { store.workMode = $0 })) {
+                ForEach(ChatAgentWorkMode.allCases) { mode in
+                    Label(mode.rawValue, systemImage: mode.icon).tag(mode)
                 }
-            } label: {
-                Label(L10n.modes[store.mode], systemImage: "slider.horizontal.3").font(.caption.weight(.semibold))
             }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 220)
             Spacer(minLength: 0)
             Button { showModels = true } label: {
                 Text(state.provider.selectedModel?.name ?? L10n.chooseModel)
                     .font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
             }
             StatusDot(active: state.provider.key() != nil)
+            Button { showFolderPicker = true } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: state.workspace.isExternalPhoneFolder ? "folder.fill" : "folder")
+                    Text(state.workspace.folderDisplayName).lineLimit(1)
+                }
+                .font(.caption2.monospaced())
+            }
+            .accessibilityLabel("Открыть папку с iPhone")
+            if !state.workspace.snapshots.isEmpty {
+                Button {
+                    store.error = state.workspace.rollbackLastChange()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+                .accessibilityLabel("Откатить последнее изменение")
+            }
+        }
+        if store.workMode == .plan {
+            Text("Режим «План»: файлы не изменяются")
+                .font(.caption2).foregroundStyle(Theme.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if let banner = state.workspace.statusBanner {
+            Text(banner).font(.caption2).foregroundStyle(Theme.muted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+        }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.surface(scheme))
@@ -225,7 +288,7 @@ struct ChatView: View {
                             Text(text).font(.system(size: 14)).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         case .code(let language, let code):
-                            CodeBlockCard(language: language, code: code, workspace: state.workspace)
+                            CodeBlockCard(language: language, code: code, workspace: state.workspace, canApply: store.workMode.allowsFileChanges)
                         }
                     }
                 }
@@ -266,7 +329,7 @@ struct ChatView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.border(scheme), lineWidth: 1))
                 Button {
                     if store.sending { store.stop() }
-                    else { focused = false; Task { await store.send(provider: state.provider, workspace: state.workspace) } }
+                    else { focused = false; Task { await store.send(provider: state.provider, workspace: state.workspace, agent: state.agent, autoApproveTools: state.autoApproveTools) } }
                 } label: {
                     Image(systemName: store.sending ? "stop.fill" : "arrow.up").font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white).frame(width: 42, height: 42)

@@ -6,6 +6,7 @@ struct WorkspaceView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var importing = false
     @State private var importingFiles = false
+    @State private var directAttachMode = false
     @State private var currentFolder: URL?
     @State private var refreshToken = 0
     @State private var search = ""
@@ -54,13 +55,18 @@ struct WorkspaceView: View {
             .toolbar { toolbarItems }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
-                if state.workspace.projectURL != nil {
+                if directAttachMode {
+                    state.workspace.attachPhoneFolder(from: url)
+                    currentFolder = nil
+                    refreshToken += 1
+                } else if state.workspace.projectURL != nil {
                     state.workspace.importFolderIntoCurrent(url, into: currentDirectory)
                     refreshToken += 1
                 } else {
                     state.workspace.importFolder(from: url)
                 }
             }
+            directAttachMode = false
         }
         .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
@@ -117,7 +123,8 @@ struct WorkspaceView: View {
             Menu {
                 Button { showNewItem = true; newItemIsFolder = false } label: { Label(L10n.newFile, systemImage: "doc.badge.plus") }
                 Button { showNewItem = true; newItemIsFolder = true } label: { Label(L10n.newFolder, systemImage: "folder.badge.plus") }
-                Button { importing = true } label: { Label("Импортировать папку сюда", systemImage: "square.and.arrow.down") }
+                Button { directAttachMode = true; importing = true } label: { Label("Открыть папку с iPhone напрямую", systemImage: "folder.badge.gearshape") }
+                Button { importing = true } label: { Label("Импортировать папку сюда (копия)", systemImage: "square.and.arrow.down") }
                 Button { importingFiles = true } label: { Label("Импортировать файлы", systemImage: "doc.on.doc") }
             } label: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
         }
@@ -395,7 +402,19 @@ struct FileEditorView: View {
 
                     if showPreview {
                         if ["html", "htm"].contains(fileURL.pathExtension.lowercased()) {
-                            WebPreviewView(fileURL: fileURL)
+                            HTMLRunnerView(
+                                htmlFileURL: fileURL,
+                                allowingReadAccessTo: state.workspace.projectURL,
+                                onSendLogsToAgent: { logs in
+                                    Task { @MainActor in
+                                        await state.agent.start(
+                                            task: logs + "\nФайл: \(state.workspace.relativePath(fileURL))",
+                                            roles: [.developer],
+                                            autoApprove: state.autoApproveTools)
+                                    }
+                                    status = "Логи отправлены агенту (вкладка «Чат», режим «Билд»)"
+                                }
+                            )
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(Theme.background(scheme))
                         } else {

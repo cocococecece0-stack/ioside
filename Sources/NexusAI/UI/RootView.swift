@@ -18,12 +18,8 @@ struct RootView: View {
                 .tag(2)
                 .tabItem { tabLabel(L10n.chat, systemImage: "bubble.left.and.bubble.right.fill") }
 
-            NavigationStack { AgentsView() }
-                .tag(3)
-                .tabItem { tabLabel(L10n.agents, systemImage: "cpu") }
-
             NavigationStack { MoreView(tab: $tab) }
-                .tag(4)
+                .tag(3)
                 .tabItem { tabLabel(L10n.more, systemImage: "ellipsis.circle.fill") }
         }
         .tint(Theme.accent)
@@ -219,6 +215,7 @@ struct MoreView: View {
         (L10n.terminal, "terminal", "terminal"),
         (L10n.github, "github", "github"),
         (L10n.plugins, "puzzlepiece.extension", "plugin"),
+        ("Внешние приложения", "app.badge", "external"),
         (L10n.settings, "gearshape", "settings")
     ]
 
@@ -258,6 +255,7 @@ struct MoreView: View {
         case "terminal": TerminalView()
         case "github": GitHubView()
         case "plugin": PluginsView()
+        case "external": ExternalBridgeView()
         default: SettingsView()
         }
     }

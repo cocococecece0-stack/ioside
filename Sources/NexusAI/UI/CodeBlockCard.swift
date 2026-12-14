@@ -122,6 +122,7 @@ struct CodeBlockCard: View {
     let language: String
     let code: String
     let workspace: WorkspaceStore
+    var canApply: Bool = true
 
     @State private var copied = false
     @State private var status: String?
@@ -177,11 +178,13 @@ struct CodeBlockCard: View {
             } label: {
                 actionLabel(copied ? "Скопировано" : "Копировать", icon: copied ? "checkmark" : "doc.on.doc")
             }
-            Button {
-                fileName = ChatCodeParser.suggestedFileName(language: language)
-                showCreateSheet = true
-            } label: { actionLabel("Создать файл", icon: "doc.badge.plus") }
-            Button { showInsertSheet = true } label: { actionLabel("В файл", icon: "square.and.pencil") }
+            if canApply {
+                Button {
+                    fileName = ChatCodeParser.suggestedFileName(language: language)
+                    showCreateSheet = true
+                } label: { actionLabel("Создать файл", icon: "doc.badge.plus") }
+                Button { showInsertSheet = true } label: { actionLabel("В файл", icon: "square.and.pencil") }
+            }
             Button { showDiffSheet = true } label: { actionLabel("Diff", icon: "arrow.triangle.branch") }
         }
         .font(.caption.weight(.semibold))

@@ -1,6 +1,13 @@
 import Foundation
 import Combine
 
+struct FileSnapshot: Identifiable {
+    let id = UUID()
+    let relativePath: String
+    let previousData: Data? // nil = file did not exist before the change
+    let timestamp: Date
+}
+
 @MainActor
 final class WorkspaceStore: ObservableObject {
     @Published private(set) var projectURL: URL?
@@ -10,13 +17,123 @@ final class WorkspaceStore: ObservableObject {
     @Published var openFiles: [URL] = []
     /// Name of the original folder picked in Files (restored from bookmark metadata).
     @Published private(set) var sourceFolderName: String?
+    @Published private(set) var isExternalPhoneFolder: Bool = false
+    @Published private(set) var folderDisplayName: String = "SandboxProject"
+    @Published var statusBanner: String?
+    @Published private(set) var snapshots: [FileSnapshot] = []
+
+    private var scopedRootURL: URL?
+    private let externalBookmarkKey = "nexus.externalFolderBookmark"
 
     private let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private let defaults = UserDefaults.standard
 
     init() {
-        restoreLastProject()
+        if !restoreExternalFolder() {
+            restoreLastProject()
+        }
         ensureActiveProject()
+    }
+
+    /// Restores direct access to a phone folder picked in a previous launch.
+    @discardableResult
+    private func restoreExternalFolder() -> Bool {
+        guard let data = defaults.data(forKey: externalBookmarkKey) else { return false }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale),
+              FileManager.default.fileExists(atPath: url.path) else {
+            defaults.removeObject(forKey: externalBookmarkKey)
+            return false
+        }
+        if stale, let fresh = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+            defaults.set(fresh, forKey: externalBookmarkKey)
+        }
+        if url.startAccessingSecurityScopedResource() {
+            scopedRootURL = url
+        }
+        projectURL = url
+        isExternalPhoneFolder = true
+        folderDisplayName = url.lastPathComponent
+        sourceFolderName = url.lastPathComponent
+        files = Self.listFiles(in: url)
+        return true
+    }
+
+    private func releaseScopedAccess() {
+        if let scoped = scopedRootURL {
+            scoped.stopAccessingSecurityScopedResource()
+            scopedRootURL = nil
+        }
+    }
+
+    /// Opens a real folder from the phone (Files/iCloud) as the active
+    /// project root. The folder is used in place; access is kept for the
+    /// whole session and restored after relaunch via a saved bookmark.
+    func attachPhoneFolder(from pickedURL: URL) {
+        releaseScopedAccess()
+        if (try? pickedURL.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true {
+            _ = try? FileManager.default.startDownloadingUbiquitousItem(at: pickedURL)
+        }
+        if pickedURL.startAccessingSecurityScopedResource() {
+            scopedRootURL = pickedURL
+        }
+        do {
+            let bookmark = try pickedURL.bookmarkData(options: .minimalBookmark,
+                                                      includingResourceValuesForKeys: nil,
+                                                      relativeTo: nil)
+            defaults.set(bookmark, forKey: externalBookmarkKey)
+            defaults.set(pickedURL.lastPathComponent, forKey: "nexus.projectSourceName")
+        } catch {
+            statusBanner = "Папка открыта на эту сессию (bookmark не сохранился: \(error.localizedDescription))"
+        }
+        projectURL = pickedURL
+        isExternalPhoneFolder = true
+        folderDisplayName = pickedURL.lastPathComponent
+        sourceFolderName = pickedURL.lastPathComponent
+        files = Self.listFiles(in: pickedURL)
+        statusBanner = "Открыта папка с iPhone: \(pickedURL.lastPathComponent)"
+    }
+
+    /// Returns to the built-in sandbox project (Documents/Projects/SandboxProject).
+    func switchToLocalSandbox() {
+        releaseScopedAccess()
+        defaults.removeObject(forKey: externalBookmarkKey)
+        isExternalPhoneFolder = false
+        projectURL = nil
+        defaults.removeObject(forKey: "nexus.projectName")
+        ensureActiveProject()
+        folderDisplayName = projectURL?.lastPathComponent ?? "SandboxProject"
+    }
+
+    @discardableResult
+    func rollbackLastChange() -> String {
+        guard let last = snapshots.popLast() else {
+            return "Нет сохранённых снапшотов для отката"
+        }
+        guard let root = projectURL else { return "Проект не открыт" }
+        let target = root.appendingPathComponent(last.relativePath)
+        do {
+            if let previousData = last.previousData {
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try previousData.write(to: target, options: .atomic)
+                refresh()
+                return "Откат выполнен: восстановлен \(last.relativePath)"
+            }
+            if FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.removeItem(at: target)
+            }
+            refresh()
+            return "Откат выполнен: удалён созданный файл \(last.relativePath)"
+        } catch {
+            return "Откат не удался: \(error.localizedDescription)"
+        }
+    }
+
+    private func captureSnapshot(for url: URL) {
+        let previous = try? Data(contentsOf: url)
+        if let previous, previous.count > 2_000_000 { return }
+        snapshots.append(FileSnapshot(relativePath: relativePath(url), previousData: previous, timestamp: Date()))
+        if snapshots.count > 50 { snapshots.removeFirst(snapshots.count - 50) }
     }
 
     /// Guarantees an active local project always exists, so file/folder
@@ -34,6 +151,8 @@ final class WorkspaceStore: ObservableObject {
                     .write(to: readme, atomically: true, encoding: .utf8)
             }
             projectURL = destination
+            folderDisplayName = name
+            isExternalPhoneFolder = false
             files = Self.listFiles(in: destination)
             defaults.set(name, forKey: "nexus.projectName")
         } catch {
@@ -54,6 +173,7 @@ final class WorkspaceStore: ObservableObject {
             return
         }
         projectURL = candidate
+        folderDisplayName = candidate.lastPathComponent
         files = Self.listFiles(in: candidate)
     }
 
@@ -182,6 +302,7 @@ final class WorkspaceStore: ObservableObject {
 
     func save(_ text: String, to url: URL) throws {
         try validate(url)
+        captureSnapshot(for: url)
         try Data(text.utf8).write(to: url, options: .atomic)
         refresh()
     }
@@ -228,6 +349,7 @@ final class WorkspaceStore: ObservableObject {
 
     func delete(_ url: URL) throws {
         try validate(url)
+        captureSnapshot(for: url)
         try FileManager.default.removeItem(at: url)
         openFiles.removeAll { $0 == url }
         refresh()
@@ -285,6 +407,8 @@ final class WorkspaceStore: ObservableObject {
 
     private func finishImport(projectURL: URL, files: [URL]) {
         self.projectURL = projectURL
+        self.folderDisplayName = projectURL.lastPathComponent
+        self.isExternalPhoneFolder = false
         self.files = files
         self.openFiles = []
         self.isImporting = false

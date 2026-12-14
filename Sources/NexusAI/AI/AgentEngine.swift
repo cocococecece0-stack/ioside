@@ -124,7 +124,7 @@ final class AgentEngine: ObservableObject {
         return "Корень: \(root.lastPathComponent)\nФайлы (\(workspace.files.count)):\n\(names.joined(separator: "\n"))"
     }
 
-    private func apply(_ call: ToolCall, autoApprove: Bool) async -> (ok: Bool, detail: String, changedFiles: [String]) {
+    func apply(_ call: ToolCall, autoApprove: Bool) async -> (ok: Bool, detail: String, changedFiles: [String]) {
         let path = call.args["path"] ?? ""
         let target = workspace.projectURL?.appendingPathComponent(path)
         switch call.name {
