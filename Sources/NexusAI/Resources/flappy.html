@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flappy — IIde</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; color: #eef1f8;
+    font-family: -apple-system, system-ui, sans-serif; text-align: center; }
+  canvas { display: block; margin: 12px auto; border-radius: 12px; background: #101623;
+    touch-action: manipulation; max-width: 94vw; height: auto; }
+  #score { font-size: 20px; font-weight: 700; padding-top: 10px; }
+  #hint { color: #8b94a7; font-size: 13px; padding-bottom: 8px; }
+</style>
+</head>
+<body>
+<div id="score">Счёт: 0</div>
+<canvas id="game" width="360" height="480"></canvas>
+<div id="hint">Тап / пробел — flap. Игра создана агентом IIde.</div>
+<script>
+(function () {
+  var cvs = document.getElementById('game');
+  var ctx = cvs.getContext('2d');
+  var W = cvs.width, H = cvs.height;
+  var bird = { x: 70, y: H / 2, r: 14, v: 0 };
+  var pipeW = 56, gap = 130, speed = 3;
+  var pipes = [], score = 0, over = false, raf = null;
+  var GRAV = 0.42, FLAP = -7.4;
+
+  function newPipe(x) {
+    var top = 40 + Math.random() * (H - gap - 80);
+    return { x: x, top: top, passed: false };
+  }
+  function reset() {
+    bird.y = H / 2; bird.v = 0; score = 0; over = false;
+    pipes = [newPipe(W + 40)];
+    document.getElementById('score').textContent = 'Счёт: 0';
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#182438'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#2fae5f';
+    pipes.forEach(function (p) {
+      ctx.fillRect(p.x, 0, pipeW, p.top);
+      ctx.fillRect(p.x, p.top + gap, pipeW, H - p.top - gap);
+    });
+    ctx.fillStyle = over ? '#e5484d' : '#ffd60a';
+    ctx.beginPath(); ctx.arc(bird.x, bird.y, bird.r, 0, Math.PI * 2); ctx.fill();
+    if (over) {
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('GAME OVER', W / 2 - 82, H / 2);
+      ctx.font = '15px sans-serif';
+      ctx.fillText('Нажмите, чтобы начать заново', W / 2 - 118, H / 2 + 30);
+    }
+  }
+  function step() {
+    bird.v += GRAV; bird.y += bird.v;
+    pipes.forEach(function (p) { p.x -= speed; });
+    if (pipes.length && pipes[0].x + pipeW < bird.x && !pipes[0].passed) {
+      pipes[0].passed = true; score += 1;
+      document.getElementById('score').textContent = 'Счёт: ' + score;
+    }
+    if (pipes.length && pipes[0].x + pipeW < -20) {
+      pipes.shift(); pipes.push(newPipe(W + 30));
+    }
+    if (bird.y - bird.r <= 0 || bird.y + bird.r >= H) over = true;
+    pipes.forEach(function (p) {
+      var overlap = bird.x + bird.r > p.x && bird.x - bird.r < p.x + pipeW;
+      if (overlap && (bird.y - bird.r < p.top || bird.y + bird.r > p.top + gap)) over = true;
+    });
+    draw();
+    if (!over) { raf = requestAnimationFrame(step); }
+  }
+  function flap() {
+    if (over) { reset(); cancelAnimationFrame(raf); raf = requestAnimationFrame(step); return; }
+    bird.v = FLAP;
+  }
+  document.addEventListener('pointerdown', flap);
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') { e.preventDefault(); flap(); }
+  });
+  reset(); draw();
+  raf = requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>

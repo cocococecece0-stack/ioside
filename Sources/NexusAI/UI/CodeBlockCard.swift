@@ -65,11 +65,40 @@ enum ChatCodeParser {
         return "snippet.\(ext)"
     }
 
-    /// Line diff via common prefix/suffix: context lines prefixed with
-    /// a space, removed with "-", added with "+".
+    /// Line diff via LCS (longest common subsequence), with a
+    /// prefix/suffix fallback for very large inputs.
     static func diffLines(oldText: String, newText: String) -> [String] {
-        let oldLines = oldText.components(separatedBy: "\n")
-        let newLines = newText.components(separatedBy: "\n")
+        let oldLines = oldText.isEmpty ? [String]() : oldText.components(separatedBy: "\n")
+        let newLines = newText.isEmpty ? [String]() : newText.components(separatedBy: "\n")
+        if oldLines.count * newLines.count > 250_000 {
+            return prefixSuffixDiff(oldLines: oldLines, newLines: newLines)
+        }
+        let n = oldLines.count, m = newLines.count
+        var dp = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                dp[i][j] = oldLines[i] == newLines[j]
+                    ? dp[i + 1][j + 1] + 1
+                    : max(dp[i + 1][j], dp[i][j + 1])
+            }
+        }
+        var result: [String] = []
+        var i = 0, j = 0
+        while i < n, j < m {
+            if oldLines[i] == newLines[j] {
+                result.append("  \(oldLines[i])"); i += 1; j += 1
+            } else if dp[i + 1][j] >= dp[i][j + 1] {
+                result.append("- \(oldLines[i])"); i += 1
+            } else {
+                result.append("+ \(newLines[j])"); j += 1
+            }
+        }
+        while i < n { result.append("- \(oldLines[i])"); i += 1 }
+        while j < m { result.append("+ \(newLines[j])"); j += 1 }
+        return result
+    }
+
+    private static func prefixSuffixDiff(oldLines: [String], newLines: [String]) -> [String] {
         var prefix = 0
         while prefix < oldLines.count, prefix < newLines.count, oldLines[prefix] == newLines[prefix] {
             prefix += 1
@@ -81,7 +110,6 @@ enum ChatCodeParser {
         }
         var result: [String] = []
         result.append(contentsOf: oldLines[..<prefix].map { "  \($0)" })
-        if prefix > 3 { result.insert("  …", at: 0) }
         for line in oldLines[prefix..<(oldLines.count - suffix)] { result.append("- \(line)") }
         for line in newLines[prefix..<(newLines.count - suffix)] { result.append("+ \(line)") }
         result.append(contentsOf: oldLines[(oldLines.count - suffix)...].map { "  \($0)" })

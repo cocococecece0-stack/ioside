@@ -171,6 +171,13 @@ struct GitHubView: View {
     @State private var issues: [GitHubIssue] = []
     @State private var selectedRepo = ""
     @State private var issueTitle = ""
+    @State private var newRepoName = ""
+    @State private var workflowFile = "ios.yml"
+    @State private var runs: [GitHubWorkflowRun] = []
+    @State private var jobs: [GitHubJob] = []
+    @State private var selectedRunID: Int64?
+    @State private var jobLogText = ""
+    @State private var busyAction = false
     @State private var message = ""
     @State private var polling = false
 
@@ -249,6 +256,7 @@ struct GitHubView: View {
                             }
                         }
                     }
+                    actionsPanel
                 }
             }
             .padding(16)
@@ -257,6 +265,144 @@ struct GitHubView: View {
         .nexusBackground()
         .navigationTitle(L10n.github)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var actionsPanel: some View {
+        Panel {
+            SectionTitle(title: "GitHub Actions")
+            Text("Создайте репозиторий, запушьте файлы текущего проекта, запустите workflow и прочитайте логи шагов прямо здесь.")
+                .font(.caption2).foregroundStyle(Theme.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                TextField("Имя нового репозитория", text: $newRepoName)
+                    .textInputAutocapitalization(.never).font(.caption)
+                Button("Создать") { Task { await createRepo() } }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    .disabled(newRepoName.isEmpty || busyAction)
+            }
+            HStack(spacing: 8) {
+                TextField("workflow.yml", text: $workflowFile)
+                    .textInputAutocapitalization(.never).font(.caption.monospaced())
+                Button("Запустить") { Task { await dispatchSelected() } }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    .disabled(selectedRepo.isEmpty || busyAction)
+            }
+            Button { Task { await pushProject() } } label: {
+                Label(busyAction ? "Отправка на GitHub…" : "Запушить файлы проекта в \(selectedRepo.isEmpty ? "репозиторий" : selectedRepo) (main)",
+                      systemImage: "arrow.up.circle")
+                    .font(.caption.weight(.semibold))
+            }
+            .disabled(selectedRepo.isEmpty || busyAction)
+            Button { Task { await loadRuns() } } label: {
+                Label("Показать сборки (Actions)", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+            }
+            .disabled(selectedRepo.isEmpty || busyAction)
+
+            ForEach(runs) { run in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(run.name ?? "Workflow \(run.id)").font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer()
+                        Text(run.conclusion ?? run.status ?? "").font(.caption2.monospaced())
+                            .foregroundStyle(run.conclusion == "success" ? Theme.green : Theme.orange)
+                    }
+                    Text("\(run.headBranch ?? "—") · \(run.createdAt ?? "")").font(.caption2).foregroundStyle(Theme.muted(scheme))
+                    Button("Шаги и логи") { Task { await loadJobs(run) } }
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.accent)
+                }
+                .padding(.vertical, 5)
+            }
+            ForEach(jobs) { job in
+                HStack {
+                    Text(job.name).font(.caption).lineLimit(1)
+                    Spacer()
+                    Text(job.conclusion ?? job.status ?? "").font(.caption2.monospaced()).foregroundStyle(Theme.muted(scheme))
+                    Button("Лог") { Task { await loadJobLog(job) } }
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Theme.accent)
+                }
+                .padding(.vertical, 3)
+            }
+            if !jobLogText.isEmpty {
+                Text(jobLogText)
+                    .font(.system(size: 10, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Theme.surface2(scheme), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+
+    private func createRepo() async {
+        guard let token else { return }
+        busyAction = true
+        defer { busyAction = false }
+        do {
+            let repo = try await GitHubClient(clientID: state.githubClientID, token: token)
+                .createRepository(name: newRepoName, description: "Создано из IIde", isPrivate: true)
+            selectedRepo = repo.fullName
+            newRepoName = ""
+            message = "Репозиторий создан: \(repo.fullName)"
+            await loadRepos()
+        } catch { message = error.localizedDescription }
+    }
+
+    private func pushProject() async {
+        guard let token, !selectedRepo.isEmpty else { return }
+        busyAction = true
+        defer { busyAction = false }
+        var files: [(path: String, content: String)] = []
+        for file in state.workspace.files.prefix(60) {
+            if let content = try? state.workspace.read(file), content.count <= 200_000 {
+                files.append((path: state.workspace.relativePath(file), content: content))
+            }
+        }
+        guard !files.isEmpty else {
+            message = "Нет текстовых файлов для пуша (откройте проект в разделе «Проекты»)."
+            return
+        }
+        do {
+            let pushed = try await GitHubClient(clientID: state.githubClientID, token: token)
+                .pushTextFiles(repo: selectedRepo, branch: "main", files: files, message: "IIde: обновление проекта")
+            message = "Запушено файлов: \(pushed) в \(selectedRepo) (main)"
+        } catch { message = error.localizedDescription }
+    }
+
+    private func dispatchSelected() async {
+        guard let token, !selectedRepo.isEmpty else { return }
+        busyAction = true
+        defer { busyAction = false }
+        do {
+            try await GitHubClient(clientID: state.githubClientID, token: token)
+                .dispatchWorkflow(repo: selectedRepo, workflowFile: workflowFile, ref: "main")
+            message = "Workflow \(workflowFile) запущен в \(selectedRepo)"
+            await loadRuns()
+        } catch { message = error.localizedDescription }
+    }
+
+    private func loadRuns() async {
+        guard let token, !selectedRepo.isEmpty else { return }
+        do {
+            runs = try await GitHubClient(clientID: state.githubClientID, token: token).workflowRuns(repo: selectedRepo)
+            jobs = []
+            jobLogText = ""
+        } catch { message = error.localizedDescription }
+    }
+
+    private func loadJobs(_ run: GitHubWorkflowRun) async {
+        guard let token, !selectedRepo.isEmpty else { return }
+        selectedRunID = run.id
+        do {
+            jobs = try await GitHubClient(clientID: state.githubClientID, token: token).jobs(runID: run.id, repo: selectedRepo)
+        } catch { message = error.localizedDescription }
+    }
+
+    private func loadJobLog(_ job: GitHubJob) async {
+        guard let token, !selectedRepo.isEmpty else { return }
+        do {
+            jobLogText = try await GitHubClient(clientID: state.githubClientID, token: token).jobLog(jobID: job.id, repo: selectedRepo)
+        } catch { message = error.localizedDescription }
     }
 
     private func startLogin() async {

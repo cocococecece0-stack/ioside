@@ -394,9 +394,15 @@ struct FileEditorView: View {
                     .background(Theme.surface2(scheme))
 
                     if showPreview {
+                        if ["html", "htm"].contains(fileURL.pathExtension.lowercased()) {
+                            WebPreviewView(fileURL: fileURL)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Theme.background(scheme))
+                        } else {
                         HighlightedCodeView(text: text, spec: languageSpec)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Theme.background(scheme))
+                        }
                     } else {
                         CodeTextEditor(text: $text)
                             .padding(.leading, 4)

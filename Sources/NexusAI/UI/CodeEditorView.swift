@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 /// UITextView-backed code editor with a mobile symbol accessory bar:
 /// braces/brackets, arrows, quotes, Tab, Undo and Redo insert at the cursor.
@@ -193,5 +194,25 @@ enum HighlightedCode {
         }
         flushPlain(upTo: chars.count)
         return result
+    }
+}
+
+
+/// Live HTML preview (WKWebView) for .html project files, e.g. games made
+/// by the agent. Loads the file from disk with read access to its folder
+/// so relative assets (css/js/images next to it) also work.
+struct WebPreviewView: UIViewRepresentable {
+    let fileURL: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .always
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        if view.url != fileURL {
+            view.loadFileURL(fileURL, allowingReadAccessTo: fileURL.deletingLastPathComponent())
+        }
     }
 }

@@ -246,3 +246,61 @@ final class CLIEngineTests: XCTestCase {
         XCTAssertFalse(workspace.entries(in: root).contains(root))
     }
 }
+
+final class WebAndGameTests: XCTestCase {
+    func testStripHTMLKeepsTextOnly() {
+        let html = "<html><head><style>body{color:red}</style><script>var x=1;</script></head><body><p>Привет &amp; мир</p></body></html>"
+        let text = WebAndFileToolKit.stripHTML(html)
+        XCTAssertTrue(text.contains("Привет & мир"), text)
+        XCTAssertFalse(text.contains("color:red"))
+        XCTAssertFalse(text.contains("var x"))
+    }
+
+    func testInspectFileReportsTextStats() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iide-inspect-\(UUID().uuidString).swift")
+        try Data("let a = 1\nlet b = 2\n".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let report = try WebAndFileToolKit.inspectFile(at: url)
+        XCTAssertEqual(report.fileExtension, "swift")
+        XCTAssertTrue(report.isText)
+        XCTAssertGreaterThanOrEqual(report.lineCount, 2)
+        XCTAssertTrue(report.previewText.contains("let a"))
+    }
+
+    @MainActor
+    func testFlappyControllerStepsScoresAndHeuristic() {
+        let game = FlappySandboxController()
+        game.reset()
+        XCTAssertEqual(game.score, 0)
+        XCTAssertFalse(game.isGameOver)
+        var steps = 0
+        while !game.isGameOver && steps < 400 {
+            game.step(action: game.heuristicAction())
+            steps += 1
+        }
+        XCTAssertGreaterThan(steps, 0)
+        let snap = game.snapshot()
+        XCTAssertEqual(snap.tick, game.tickCount)
+        XCTAssertLessThanOrEqual(snap.gapTopY, snap.gapBottomY)
+        if game.isGameOver {
+            XCTAssertEqual(game.heuristicAction(), .restart)
+        }
+    }
+
+    func testAgentJSONParsesWebAndCLIDTools() {
+        let web = AgentJSON.parse("{\"tool\":{\"name\":\"web_search\",\"args\":{\"query\":\"swift async\"}}}").tool
+        XCTAssertEqual(web?.name, .webSearch)
+        let cli = AgentJSON.parse("{\"tool\":{\"name\":\"run_cli\",\"args\":{\"command\":\"grep TODO\"}}}").tool
+        XCTAssertEqual(cli?.name, .runCLI)
+        XCTAssertEqual(cli?.args["command"], "grep TODO")
+    }
+
+    func testLCSDiffKeepsContext() {
+        let diff = ChatCodeParser.diffLines(oldText: "a\nb\nc\nd", newText: "a\nx\nc\nd")
+        XCTAssertTrue(diff.contains("  a"))
+        XCTAssertTrue(diff.contains("- b"))
+        XCTAssertTrue(diff.contains("+ x"))
+        XCTAssertTrue(diff.contains("  d"))
+    }
+}

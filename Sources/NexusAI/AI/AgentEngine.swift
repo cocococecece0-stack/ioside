@@ -50,6 +50,12 @@ enum AgentTool: String, Sendable {
     case deleteFile = "delete_file"
     case editFile = "edit_file"
     case inspectProject = "inspect_project"
+    case inspectFile = "inspect_file"
+    case webSearch = "web_search"
+    case fetchURL = "fetch_url"
+    case runCLI = "run_cli"
+    case listDir = "list_dir"
+    case searchCode = "search_code"
     case finish = "finish"
 }
 
@@ -80,7 +86,7 @@ final class AgentEngine: ObservableObject {
             runs.insert(run, at: 0)
             do {
                 let client = makeClient()
-                let system = role.system + "\n\nФормат ответа: {\"steps\":[{\"title\":\"...\"}],\"tool\":{\"name\":\"...\",\"args\":{\"path\":\"...\",\"text\":\"...\"}},\"final\":\"...\"}. Доступные инструменты: read_file, write_file, edit_file (args: path, find, replace), create_file, list_directory, search_files, delete_file, inspect_project, finish."
+                let system = role.system + "\n\nФормат ответа: {\"steps\":[{\"title\":\"...\"}],\"tool\":{\"name\":\"...\",\"args\":{\"path\":\"...\",\"text\":\"...\"}},\"final\":\"...\"}. Доступные инструменты: read_file, write_file, edit_file (args: path, find, replace), create_file, list_directory, list_dir, search_files, search_code, delete_file, inspect_project, inspect_file, web_search (args: query), fetch_url (args: url), run_cli (args: command; локальные команды проекта, js <код>, remote <команда>), finish."
                 let prompt = "\(system)\n\n\(context)\n\(previousReport.isEmpty ? "" : "Отчёт предыдущего агента: \(previousReport)")"
                 let result = try await client.complete(model: provider.selectedModel?.id ?? "", messages: [.init(role: "system", content: prompt), .init(role: "user", content: task)])
                 let envelope = AgentJSON.parse(result.text)
@@ -122,13 +128,48 @@ final class AgentEngine: ObservableObject {
         let path = call.args["path"] ?? ""
         let target = workspace.projectURL?.appendingPathComponent(path)
         switch call.name {
-        case .readFile, .listDirectory, .searchFiles, .inspectProject, .finish:
+        case .readFile, .listDirectory, .listDir, .searchFiles, .searchCode, .inspectProject, .inspectFile, .webSearch, .fetchURL, .finish:
             guard let target else { return (false, "Путь вне проекта", []) }
             if call.name == .readFile {
                 do { return (true, String(try workspace.read(target).prefix(4000)), []) }
                 catch { return (false, error.localizedDescription, []) }
             }
-            if call.name == .searchFiles {
+            if call.name == .webSearch {
+                let query = call.args["query"] ?? call.args["path"] ?? call.args["q"] ?? ""
+                guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return (false, "web_search: нужен аргумент query", [])
+                }
+                do {
+                    let hits = try await WebAndFileToolKit.webSearch(query: query, limit: 6)
+                    let text = hits.map { "\($0.title)\n\($0.snippet)\n\($0.url)" }.joined(separator: "\n\n")
+                    return (true, text.isEmpty ? "Ничего не найдено по запросу «\(query)»" : text, [])
+                } catch {
+                    return (false, "web_search не удался: \(error.localizedDescription)", [])
+                }
+            }
+            if call.name == .fetchURL {
+                let urlString = call.args["url"] ?? call.args["path"] ?? ""
+                do {
+                    let page = try await WebAndFileToolKit.fetchWebPage(urlString: urlString)
+                    return (true, String(page.prefix(12000)), [])
+                } catch {
+                    return (false, "fetch_url не удался: \(error.localizedDescription)", [])
+                }
+            }
+            if call.name == .inspectFile {
+                guard let root = workspace.projectURL else { return (false, "Проект не открыт", []) }
+                let standardized = target.standardizedFileURL.path
+                guard standardized.hasPrefix(root.standardizedFileURL.path + "/") else {
+                    return (false, "inspect_file: путь вне проекта", [])
+                }
+                do {
+                    let report = try WebAndFileToolKit.inspectFile(at: target)
+                    return (true, "\(report.fileName) · \(report.sizeBytes) B · \(report.lineCount) строк\n\(report.previewText.prefix(4000))", [])
+                } catch {
+                    return (false, error.localizedDescription, [])
+                }
+            }
+            if call.name == .searchFiles || call.name == .searchCode {
                 let hits = workspace.search(path)
                 return (true, hits.prefix(20).map { "\(workspace.relativePath($0.url)):\($0.line) \($0.text)" }.joined(separator: "\n"), [])
             }
@@ -145,9 +186,16 @@ final class AgentEngine: ObservableObject {
             let list = workspace.files.prefix(80).map { workspace.relativePath($0) }
             return (true, list.joined(separator: "\n"), [])
 
-        case .writeFile, .createFile, .deleteFile, .editFile:
+        case .writeFile, .createFile, .deleteFile, .editFile, .runCLI:
             guard let target else { return (false, "Путь вне проекта", []) }
-            let description = call.name == .deleteFile ? "Удалить \(path)?" : "Изменить \(path)?"
+            let description: String
+            if call.name == .deleteFile {
+                description = "Удалить \(path)?"
+            } else if call.name == .runCLI {
+                description = "Выполнить CLI-команду: \(call.args["command"] ?? call.args["path"] ?? "")?"
+            } else {
+                description = "Изменить \(path)?"
+            }
             if !autoApprove {
                 let approved = await withCheckedContinuation { continuation in
                     pendingApproval = (description, { continuation.resume(returning: true) }, { continuation.resume(returning: false) })
@@ -156,6 +204,19 @@ final class AgentEngine: ObservableObject {
                 guard approved else { return (false, "Пользователь отклонил операцию", []) }
             }
             do {
+                if call.name == .runCLI {
+                    let command = call.args["command"] ?? call.args["path"] ?? ""
+                    guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        return (false, "run_cli: нужен аргумент command", [])
+                    }
+                    let workspaceRef = workspace
+                    let runner = MultiEngineCLIRunner(projectRootProvider: { workspaceRef.projectURL })
+                    let result = await runner.run(command)
+                    workspace.refresh()
+                    return (result.isError ? false : true,
+                            "[\(result.engine)] \(result.output)",
+                            [])
+                }
                 if call.name == .editFile {
                     let find = call.args["find"] ?? ""
                     let replace = call.args["replace"] ?? ""
