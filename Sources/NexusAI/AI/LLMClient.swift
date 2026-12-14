@@ -60,7 +60,8 @@ struct LLMClient: Sendable {
             let choice = decoded.choices.first
             let text = choice?.message?.content ?? ""
             let reasoning = choice?.message?.reasoning ?? ""
-            if text.isEmpty, reasoning.isEmpty, choice?.message?.toolCallNames.isEmpty == false {
+            let hasToolCalls = !(choice?.message?.toolCallNames?.isEmpty ?? true)
+            if text.isEmpty, reasoning.isEmpty, hasToolCalls {
                 return LLMResult(text: "(модель вернула вызов инструмента без текста)",
                                  reasoning: reasoning, finishReason: choice?.finishReason, usage: decoded.usage)
             }

@@ -50,7 +50,7 @@ final class MultiEngineCLIRunner: ObservableObject {
         } else {
             self.remoteEndpoint = .none
         }
-        if let token = try? KeychainStore.load(account: tokenAccount), let token, !token.isEmpty {
+        if let token = try? KeychainStore.load(account: tokenAccount), !token.isEmpty {
             self.remoteEndpoint.bearerToken = token
         }
     }
@@ -285,7 +285,12 @@ final class MultiEngineCLIRunner: ObservableObject {
         case "pwd":
             return currentSubpath.isEmpty ? "/" : "/\(currentSubpath)"
         case "ls":
-            let target = args.first.map { try safePath($0, cwd: cwd, root: root) } ?? cwd
+            let target: URL
+            if let firstArg = args.first {
+                target = try safePath(firstArg, cwd: cwd, root: root)
+            } else {
+                target = cwd
+            }
             let items = try fm.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles])
             if items.isEmpty { return "(пусто)" }
             return items.sorted { a, b in
