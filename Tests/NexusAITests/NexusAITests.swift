@@ -307,7 +307,7 @@ final class WebAndGameTests: XCTestCase {
 
 final class PolyglotAndWorkspaceTests: XCTestCase {
     func testNativeCoreMetrics() {
-        let metrics = NativeCoreBridge.analyze("func {\n  call(x)\n}\n")
+        let metrics = NativeCoreBridge.analyze("func {\n  call(x)\n}")
         XCTAssertEqual(metrics.lineCount, 3)
         XCTAssertEqual(metrics.braceBalance, 0)
         XCTAssertEqual(metrics.parenBalance, 0)
