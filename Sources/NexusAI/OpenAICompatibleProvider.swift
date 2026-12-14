@@ -84,13 +84,14 @@ private struct ListedModel: Decodable {
 }
 
 enum ProviderError: LocalizedError {
-    case invalidURL, invalidResponse, httpStatus(Int), emptyResponse, missingCredential
+    case invalidURL, invalidResponse, httpStatus(Int), emptyResponse, missingCredential, streamMessage(String)
     var errorDescription: String? {
         switch self {
         case .invalidURL: "Enter a valid HTTPS API base URL (HTTP is allowed for localhost only)."
         case .invalidResponse: "The provider returned an invalid HTTP response."
         case .httpStatus(let status): "The provider returned HTTP \(status). Check the endpoint and API credential."
-        case .emptyResponse: "The provider stream ended without any text."
+        case .emptyResponse: "Провайдер прислал пустой ответ (нет ни текста, ни reasoning). Проверьте выбранную модель и роутер."
+        case .streamMessage(let message): "Провайдер вернул ошибку: \(message)"
         case .missingCredential: "Enter and save an API key before connecting."
         }
     }

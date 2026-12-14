@@ -80,12 +80,20 @@ final class ChatStore: ObservableObject {
         }
         do {
             let client = LLMClient(baseURL: provider.baseURL, apiKey: key, headers: provider.headers(for: provider.selectedProviderID))
-            _ = try await client.complete(model: model.id, messages: messages) { delta in
+            let result = try await client.complete(model: model.id, messages: messages) { delta in
                 Task { @MainActor in
                     guard var current = self.current, let last = current.lines.indices.last else { return }
                     current.lines[last].text += delta
                     self.current = current
                 }
+            }
+            // Reasoning-only / tool-only streams never fire onDelta: fill the
+            // bubble from the final result instead of leaving an empty reply.
+            if let current = current, let last = current.lines.indices.last,
+               current.lines[last].text.isEmpty, !result.text.isEmpty {
+                var updated = current
+                updated.lines[last].text = result.text
+                self.current = updated
             }
             persist()
         } catch {
@@ -106,8 +114,8 @@ final class ChatStore: ObservableObject {
 
     private func systemPrompt(mode: Int) -> String {
         switch mode {
-        case 1: return "Ты архитектор. Сначала дайStructured план с шагами и рисками. Отвечай по-русски."
-        case 2: return "Ты агент по внесению изменений. Описывай конкретные файлы и действия. Отвечай по-русски."
+        case 1: return "Ты архитектор. Сначала дай структурированный план с шагами и рисками. Отвечай по-русски."
+        case 2: return "Ты агент по внесению изменений. Когда создаёшь или меняешь файл, выдавай его ПОЛНЫЙ код в блоке ```<язык> ... ``` — пользователь применит код кнопками под блоком прямо в проект. Отвечай по-русски."
         case 3: return "Ты ревьюер кода. Находи ошибки, уязвимости и предлагай исправления. Отвечай по-русски."
         case 4: return "Ты отладчик. Анализируй ошибки и предлагай проверяемые гипотезы. Отвечай по-русски."
         default: return "Ты помощник разработчика. Отвечай кратко и по делу, на русском языке."
@@ -206,12 +214,31 @@ struct ChatView: View {
     private func bubble(_ line: ChatLine) -> some View {
         HStack(alignment: .top) {
             if line.role == "user" { Spacer(minLength: 36) }
-            Text(line.text.isEmpty ? "…" : line.text)
-                .font(.system(size: 14)).textSelection(.enabled)
+            if line.role == "assistant" {
+                VStack(alignment: .leading, spacing: 8) {
+                    if line.text.isEmpty {
+                        Text("…").font(.system(size: 14))
+                    }
+                    ForEach(Array(ChatCodeParser.parse(line.text).enumerated()), id: \.offset) { _, segment in
+                        switch segment {
+                        case .text(let text):
+                            Text(text).font(.system(size: 14)).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        case .code(let language, let code):
+                            CodeBlockCard(language: language, code: code, workspace: state.workspace)
+                        }
+                    }
+                }
                 .padding(.horizontal, 13).padding(.vertical, 10)
-                .background(line.role == "user" ? Theme.accent.opacity(0.17) : Theme.surface(scheme),
-                            in: RoundedRectangle(cornerRadius: 15))
+                .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 15))
                 .overlay(RoundedRectangle(cornerRadius: 15).stroke(Theme.border(scheme), lineWidth: 1))
+            } else {
+                Text(line.text)
+                    .font(.system(size: 14)).textSelection(.enabled)
+                    .padding(.horizontal, 13).padding(.vertical, 10)
+                    .background(Theme.accent.opacity(0.17), in: RoundedRectangle(cornerRadius: 15))
+                    .overlay(RoundedRectangle(cornerRadius: 15).stroke(Theme.border(scheme), lineWidth: 1))
+            }
             if line.role == "assistant" { Spacer(minLength: 22) }
         }
     }

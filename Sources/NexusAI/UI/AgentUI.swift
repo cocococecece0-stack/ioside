@@ -16,7 +16,7 @@ struct AgentsView: View {
                 Panel {
                     SectionTitle(title: "Задача")
                     TextEditor(text: $task)
-                        .font(.system(size: 14)).frame(height: 100)
+                        .font(.system(size: 14)).frame(height: 78)
                         .scrollContentBackground(.hidden)
                         .background(Theme.surface2(scheme), in: RoundedRectangle(cornerRadius: 10))
                     Toggle("Автоматически подтверждать запись файлов", isOn: $state.autoApproveTools)

@@ -99,6 +99,75 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
+    /// Direct children of a directory inside the project (folders first).
+    func entries(in directory: URL) -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        return urls.sorted { a, b in
+            let aDir = (try? a.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            let bDir = (try? b.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if aDir != bDir { return aDir }
+            return a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending
+        }
+    }
+
+    func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? url.hasDirectoryPath
+    }
+
+    /// Recursively copies a picked folder into `directory` inside the active
+    /// project. Existing destination files are overwritten (merge import).
+    func importFolderIntoCurrent(_ source: URL, into directory: URL) {
+        ensureActiveProject()
+        let accessing = source.startAccessingSecurityScopedResource()
+        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+        do {
+            let destination = directory.appendingPathComponent(source.lastPathComponent, isDirectory: true)
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            guard let enumerator = FileManager.default.enumerator(
+                at: source, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
+                refresh()
+                return
+            }
+            let sourcePrefix = source.standardizedFileURL.path + "/"
+            while let item = enumerator.nextObject() as? URL {
+                let relative = item.standardizedFileURL.path.replacingOccurrences(of: sourcePrefix, with: "")
+                let target = destination.appendingPathComponent(relative)
+                if isDirectory(item) {
+                    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+                } else {
+                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if FileManager.default.fileExists(atPath: target.path) {
+                        try FileManager.default.removeItem(at: target)
+                    }
+                    try FileManager.default.copyItem(at: item, to: target)
+                }
+            }
+            refresh()
+        } catch {
+            errorMessage = "Импорт папки не удался: \(error.localizedDescription)"
+        }
+    }
+
+    /// Copies picked files into `directory` inside the active project.
+    func importFiles(_ sources: [URL], into directory: URL) {
+        ensureActiveProject()
+        for source in sources {
+            let accessing = source.startAccessingSecurityScopedResource()
+            defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+            do {
+                let target = directory.appendingPathComponent(source.lastPathComponent)
+                if FileManager.default.fileExists(atPath: target.path) {
+                    try FileManager.default.removeItem(at: target)
+                }
+                try FileManager.default.copyItem(at: source, to: target)
+            } catch {
+                errorMessage = "Не удалось импортировать \(source.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+        refresh()
+    }
+
     func refresh() {
         guard let projectURL else { files = []; return }
         files = Self.listFiles(in: projectURL)

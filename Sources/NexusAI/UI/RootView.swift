@@ -8,25 +8,37 @@ struct RootView: View {
         TabView(selection: $tab) {
             NavigationStack { HomeView() }
                 .tag(0)
-                .tabItem { Label(L10n.home, systemImage: "square.grid.2x2.fill") }
+                .tabItem { tabLabel(L10n.home, systemImage: "square.grid.2x2.fill") }
 
             NavigationStack { WorkspaceView() }
                 .tag(1)
-                .tabItem { Label(L10n.projects, systemImage: "folder.fill") }
+                .tabItem { tabLabel(L10n.projects, systemImage: "folder.fill") }
 
             NavigationStack { ChatView() }
                 .tag(2)
-                .tabItem { Label(L10n.chat, systemImage: "bubble.left.and.bubble.right.fill") }
+                .tabItem { tabLabel(L10n.chat, systemImage: "bubble.left.and.bubble.right.fill") }
 
             NavigationStack { AgentsView() }
                 .tag(3)
-                .tabItem { Label(L10n.agents, systemImage: "cpu") }
+                .tabItem { tabLabel(L10n.agents, systemImage: "cpu") }
 
             NavigationStack { MoreView(tab: $tab) }
                 .tag(4)
-                .tabItem { Label(L10n.more, systemImage: "ellipsis.circle.fill") }
+                .tabItem { tabLabel(L10n.more, systemImage: "ellipsis.circle.fill") }
         }
         .tint(Theme.accent)
+    }
+
+    /// Compact tab item: fixed small fonts so Russian labels never truncate.
+    private func tabLabel(_ title: String, systemImage: String) -> some View {
+        VStack(spacing: 1) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .regular))
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+        }
     }
 }
 
@@ -223,7 +235,7 @@ struct MoreView: View {
                                 Text(item.0).font(.subheadline.weight(.semibold))
                                 Spacer(minLength: 0)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 122, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
                             .padding(14)
                             .background(Theme.surface(scheme), in: RoundedRectangle(cornerRadius: 17))
                             .overlay(RoundedRectangle(cornerRadius: 17).stroke(Theme.border(scheme), lineWidth: 1))

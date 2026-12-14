@@ -6,93 +6,157 @@ struct TerminalView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var command = ""
-    @State private var lines: [String] = ["NEXUS Terminal. Введите help для списка локальных команд."]
-    @State private var history: [String] = []
-    @State private var historyIndex = 0
-    @State private var mode = 0
-    @State private var remoteToken = ""
+    @State private var historyPick = 0
+    @State private var endpoint = ""
+    @State private var token = ""
+    @State private var serverEnabled = false
+    @State private var showServerSettings = false
+    @FocusState private var inputFocused: Bool
+
+    private var cli: MultiEngineCLIRunner { state.cli }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Режим", selection: $mode) {
-                Text(L10n.localCommands).tag(0)
-                Text(L10n.remoteRuntime).tag(1)
-            }
-            .pickerStyle(.segmented)
-            .padding(12)
-            .background(Theme.surface(scheme))
-
-            if mode == 1 {
-                VStack(alignment: .leading, spacing: 6) {
-                    TextField("https://runtime.example.com", text: $state.remoteURL)
-                        .textInputAutocapitalization(.never).keyboardType(.URL)
-                    SecureField("Токен удалённой среды", text: $remoteToken)
-                    Text("Выполнение идёт на внешней машине. Команды и вывод не являются доверенными данными.")
-                        .font(.caption2).foregroundStyle(Theme.muted(scheme))
-                }
-                .padding(12)
-                .background(Theme.surface2(scheme))
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(lines.indices, id: \.self) { index in
-                        Text(lines[index])
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Theme.text(scheme))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
-                }
-                .padding(12)
-            }
-            .background(Theme.background(scheme))
-
-            HStack(spacing: 8) {
-                TextField("Команда", text: $command)
-                    .autocapitalization(.none).autocorrectionDisabled()
-                    .onSubmit { run() }
-                    .textInputAutocapitalization(.never)
-                Button(L10n.run) { run() }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent)
-            }
-            .padding(12)
-            .background(Theme.surface(scheme))
+            statusBar
+            if showServerSettings { serverSettingsPanel }
+            output
+            inputBar
         }
         .nexusBackground()
         .navigationTitle(L10n.terminal)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button { lines.removeAll() } label: { Image(systemName: "trash") }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showServerSettings.toggle() } label: {
+                    Image(systemName: "server.rack").foregroundStyle(Theme.accent)
+                }
+                .accessibilityLabel("Настройки удалённого сервера")
+            }
         }
-        .onAppear { remoteToken = (try? KeychainStore.load(account: "remote-runtime")) ?? "" }
+        .onAppear {
+            endpoint = cli.remoteEndpoint.urlString
+            token = cli.remoteEndpoint.bearerToken
+            serverEnabled = cli.remoteEndpoint.enabled
+            historyPick = max(0, cli.commandHistory.count)
+            if cli.logs.isEmpty {
+                Task { _ = await cli.run("help") }
+            }
+        }
     }
 
-    private func run() {
-        let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        command = ""
-        history.append(text)
-        historyIndex = history.count
-        lines.append("❯ \(text)")
-        if mode == 0 {
-            lines.append(LocalCommandRunner.run(text, workspace: state.workspace, provider: state.provider))
-        } else {
-            lines.append("Выполнение…")
-            Task {
-                do {
-                    if !remoteToken.isEmpty { try KeychainStore.save(remoteToken, account: "remote-runtime") }
-                    let runtime = RemoteRuntime(baseURL: state.remoteURL,
-                                                token: (try? KeychainStore.load(account: "remote-runtime")) ?? "")
-                    let result = try await runtime.execute(text)
-                    lines.removeLast()
-                    lines.append(result.output)
-                    lines.append("[exit \(result.exitCode)]")
-                } catch {
-                    lines.removeLast()
-                    lines.append("Ошибка: \(error.localizedDescription)")
-                }
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            StatusDot(active: cli.remoteEndpoint.enabled)
+            Text(cli.activeEngineSummary)
+                .font(.caption.weight(.semibold)).lineLimit(1)
+            Spacer()
+            Text("/" + (cli.currentSubpath.isEmpty ? "" : cli.currentSubpath))
+                .font(.caption.monospaced()).foregroundStyle(Theme.muted(scheme)).lineLimit(1)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Theme.surface(scheme))
+    }
+
+    private var serverSettingsPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Удалённый сервер (опционально)")
+                .font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
+            TextField("http://хост:8788/execute", text: $endpoint)
+                .textInputAutocapitalization(.never).keyboardType(.URL).autocorrectionDisabled()
+                .font(.caption.monospaced())
+            SecureField("Токен сервера (хранится в Keychain)", text: $token)
+                .font(.caption)
+            Toggle("Сервер включён", isOn: $serverEnabled).font(.caption)
+            Text("iOS не запускает bash/gcc/python локально: тяжёлые команды делегируются серверу через 'remote <команда>'. Локально работают файловые команды и 'js <код>' (JavaScriptCore).")
+                .font(.caption2).foregroundStyle(Theme.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Сохранить настройки сервера") {
+                cli.updateRemoteEndpoint(RemoteRunnerEndpoint(urlString: endpoint, bearerToken: token, enabled: serverEnabled))
+                state.remoteURL = endpoint
             }
+            .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+        }
+        .padding(12)
+        .background(Theme.surface2(scheme))
+    }
+
+    private var output: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(cli.logs) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text("❯ " + entry.command)
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(Theme.accent)
+                                Spacer()
+                                Text(entry.engine)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.muted(scheme))
+                            }
+                            if !entry.output.isEmpty {
+                                Text(entry.output)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(entry.isError ? Theme.red : Theme.text(scheme))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .id(entry.id)
+                    }
+                    if cli.isBusy {
+                        HStack { ProgressView().controlSize(.small); Text("Выполняется…").font(.caption) }
+                    }
+                }
+                .padding(12)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: cli.logs.count) { _, _ in
+                if let last = cli.logs.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+            }
+        }
+    }
+
+    private var inputBar: some View {
+        HStack(spacing: 8) {
+            Button { historyStep(-1) } label: { Image(systemName: "chevron.up") }
+                .disabled(cli.commandHistory.isEmpty)
+                .accessibilityLabel("Предыдущая команда")
+            Button { historyStep(1) } label: { Image(systemName: "chevron.down") }
+                .disabled(cli.commandHistory.isEmpty)
+                .accessibilityLabel("Следующая команда")
+            TextField("help, ls, js 1+2, remote pytest…", text: $command)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .font(.system(size: 13, design: .monospaced))
+                .focused($inputFocused)
+                .onSubmit { submit() }
+            Button("Run") { submit() }
+                .buttonStyle(.borderedProminent).tint(Theme.accent)
+                .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cli.isBusy)
+        }
+        .padding(10)
+        .background(Theme.surface(scheme))
+    }
+
+    private func historyStep(_ delta: Int) {
+        guard !cli.commandHistory.isEmpty else { return }
+        historyPick = min(cli.commandHistory.count, max(0, historyPick + delta))
+        command = historyPick < cli.commandHistory.count ? cli.commandHistory[historyPick] : ""
+    }
+
+    private func submit() {
+        let text = command
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        command = ""
+        inputFocused = false
+        Task {
+            let result = await cli.run(text)
+            historyPick = max(0, cli.commandHistory.count)
+            _ = result
+            // Local file commands may have changed the project tree.
+            state.workspace.refresh()
         }
     }
 }

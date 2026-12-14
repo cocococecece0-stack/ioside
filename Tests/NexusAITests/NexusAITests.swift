@@ -181,3 +181,68 @@ final class IideRegressionTests: XCTestCase {
         XCTAssertEqual(result.providers.first { $0.id == "tokenfast" }?.models.first?.contextLimit, 1_000_000)
     }
 }
+
+final class CLIEngineTests: XCTestCase {
+    @MainActor
+    func testLocalFileCommandsAndJS() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iide-cli-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let cli = MultiEngineCLIRunner(projectRootProvider: { root })
+        let write = await cli.run("write hello.txt Привет мир")
+        XCTAssertFalse(write.isError, write.output)
+        let cat = await cli.run("cat hello.txt")
+        XCTAssertEqual(cat.output, "Привет мир")
+        let grep = await cli.run("grep Привет")
+        XCTAssertTrue(grep.output.contains("hello.txt:1"), grep.output)
+        let ls = await cli.run("ls")
+        XCTAssertTrue(ls.output.contains("hello.txt"), ls.output)
+        let js = await cli.run("js [1,2,3].map(x => x * 10).join(',')")
+        XCTAssertTrue(js.output.contains("10,20,30"), js.output)
+        XCTAssertEqual(js.engine, "JS")
+        let remote = await cli.run("remote pytest")
+        XCTAssertTrue(remote.isError)
+        XCTAssertTrue(cli.commandHistory.contains("ls"))
+    }
+
+    func testChatCodeParserSplitsFences() {
+        let text = "Готово:\n```swift\nprint(1)\n```\nИ ещё:\n```lua\nprint('hi')\n```"
+        let segments = ChatCodeParser.parse(text)
+        XCTAssertEqual(segments.count, 4)
+        XCTAssertEqual(segments[1], .code(language: "swift", code: "print(1)"))
+        XCTAssertEqual(segments[3], .code(language: "lua", code: "print('hi')"))
+        let streaming = ChatCodeParser.parse("Текст\n```python\nx = 1")
+        XCTAssertEqual(streaming.last, .code(language: "python", code: "x = 1"))
+    }
+
+    func testHighlightedCodePreservesTextAndDiffIsSane() {
+        let source = "// комментарий\nfunc main() { print(\"hi\") } // хвост"
+        let spec = LanguageRegistry.detect(forFileName: "main.swift")
+        let attributed = HighlightedCode.attributed(text: source, spec: spec)
+        XCTAssertEqual(attributed.string, source)
+        let diff = ChatCodeParser.diffLines(oldText: "a\nb\nc", newText: "a\nx\nc")
+        XCTAssertTrue(diff.contains("- b"))
+        XCTAssertTrue(diff.contains("+ x"))
+    }
+
+    @MainActor
+    func testImportFilesIntoProject() throws {
+        let manager = FileManager.default
+        let sourceDir = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: sourceDir) }
+        let sourceFile = sourceDir.appendingPathComponent("script.lua")
+        try Data("-- lua\nprint('hi')".utf8).write(to: sourceFile)
+
+        let workspace = WorkspaceStore()
+        let root = try XCTUnwrap(workspace.projectURL)
+        workspace.importFiles([sourceFile], into: root)
+        let imported = root.appendingPathComponent("script.lua")
+        defer { try? workspace.delete(imported) }
+        XCTAssertTrue(manager.fileExists(atPath: imported.path))
+        XCTAssertTrue(workspace.entries(in: root).contains(imported))
+        XCTAssertFalse(workspace.entries(in: root).contains(root))
+    }
+}

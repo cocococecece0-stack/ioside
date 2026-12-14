@@ -7,6 +7,9 @@ final class AppState: ObservableObject {
     let workspace = WorkspaceStore()
     let provider = ProviderStore()
     lazy var agent: AgentEngine = AgentEngine(workspace: workspace, provider: provider)
+    lazy var cli: MultiEngineCLIRunner = MultiEngineCLIRunner(projectRootProvider: { [weak self] in
+        self?.workspace.projectURL
+    })
 
     @Published var appearance: Int {
         didSet { UserDefaults.standard.set(appearance, forKey: "nexus.appearance") }
@@ -45,6 +48,7 @@ final class AppState: ObservableObject {
         workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         provider.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         agent.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        cli.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
     }
 
     var colorScheme: ColorScheme? {

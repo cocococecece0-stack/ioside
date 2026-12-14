@@ -5,6 +5,9 @@ struct WorkspaceView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var scheme
     @State private var importing = false
+    @State private var importingFiles = false
+    @State private var currentFolder: URL?
+    @State private var refreshToken = 0
     @State private var search = ""
     @State private var searchHits: [WorkspaceStore.SearchHit] = []
     @State private var newItemName = ""
@@ -14,12 +17,33 @@ struct WorkspaceView: View {
     @State private var renameText = ""
     @State private var deleteURL: URL?
 
+    private var currentDirectory: URL {
+        currentFolder ?? state.workspace.projectURL ?? URL(fileURLWithPath: NSHomeDirectory())
+    }
+
+    private var isSearching: Bool { !search.isEmpty }
+
     private var visibleFiles: [URL] {
-        let all = state.workspace.files
-        guard !search.isEmpty else { return all }
-        return all.filter { file in
-            file.lastPathComponent.localizedCaseInsensitiveContains(search)
+        _ = refreshToken
+        if isSearching {
+            return state.workspace.files.filter { file in
+                file.lastPathComponent.localizedCaseInsensitiveContains(search)
+            }
         }
+        return state.workspace.entries(in: currentDirectory)
+    }
+
+    private var pathSegments: [(title: String, url: URL?)] {
+        guard let root = state.workspace.projectURL else { return [] }
+        var segments: [(String, URL?)] = [(root.lastPathComponent, nil)]
+        let relative = state.workspace.relativePath(currentDirectory)
+        guard relative != root.lastPathComponent, !relative.isEmpty else { return segments }
+        var accumulator = root
+        for part in relative.split(separator: "/") {
+            accumulator = accumulator.appendingPathComponent(String(part), isDirectory: true)
+            segments.append((String(part), accumulator))
+        }
+        return segments
     }
 
     var body: some View {
@@ -30,7 +54,18 @@ struct WorkspaceView: View {
             .toolbar { toolbarItems }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
-                state.workspace.importFolder(from: url)
+                if state.workspace.projectURL != nil {
+                    state.workspace.importFolderIntoCurrent(url, into: currentDirectory)
+                    refreshToken += 1
+                } else {
+                    state.workspace.importFolder(from: url)
+                }
+            }
+        }
+        .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                state.workspace.importFiles(urls, into: currentDirectory)
+                refreshToken += 1
             }
         }
         .alert("Ошибка", isPresented: Binding(get: { state.workspace.errorMessage != nil },
@@ -48,7 +83,14 @@ struct WorkspaceView: View {
         }
         .alert(L10n.confirmDelete, isPresented: Binding(get: { deleteURL != nil }, set: { if !$0 { deleteURL = nil } })) {
             Button(L10n.yesDelete, role: .destructive) {
-                if let url = deleteURL { try? state.workspace.delete(url) }
+                if let url = deleteURL {
+                    if let current = currentFolder,
+                       current.path == url.path || current.path.hasPrefix(url.path + "/") {
+                        currentFolder = nil
+                    }
+                    try? state.workspace.delete(url)
+                    refreshToken += 1
+                }
                 deleteURL = nil
             }
             Button(L10n.cancel, role: .cancel) { deleteURL = nil }
@@ -75,7 +117,8 @@ struct WorkspaceView: View {
             Menu {
                 Button { showNewItem = true; newItemIsFolder = false } label: { Label(L10n.newFile, systemImage: "doc.badge.plus") }
                 Button { showNewItem = true; newItemIsFolder = true } label: { Label(L10n.newFolder, systemImage: "folder.badge.plus") }
-                Button { importing = true } label: { Label("Импортировать папку", systemImage: "square.and.arrow.down") }
+                Button { importing = true } label: { Label("Импортировать папку сюда", systemImage: "square.and.arrow.down") }
+                Button { importingFiles = true } label: { Label("Импортировать файлы", systemImage: "doc.on.doc") }
             } label: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
         }
     }
@@ -86,7 +129,7 @@ struct WorkspaceView: View {
                 Image(systemName: "folder.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.accent)
                     .frame(width: 64, height: 64).background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
                 Text("Откройте свой проект").font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("Выберите папку в «Файлы». NEXUS создаст приватную копию на этом iPhone и позволит редактировать файлы.")
+                Text("Выберите папку в «Файлы». IIde создаст приватную копию на этом iPhone и позволит редактировать файлы.")
                     .font(.subheadline).foregroundStyle(Theme.muted(scheme)).fixedSize(horizontal: false, vertical: true)
                 PrimaryButton(title: "Выбрать папку", icon: "folder", busy: state.workspace.isImporting) { importing = true }
                 Text("Оригинальная папка не изменяется.")
@@ -100,6 +143,7 @@ struct WorkspaceView: View {
     private var fileList: some View {
         ScrollView {
             VStack(spacing: 14) {
+                breadcrumbs
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted(scheme))
                     TextField(L10n.searchFiles, text: $search)
@@ -138,12 +182,14 @@ struct WorkspaceView: View {
 
                 LazyVStack(spacing: 0) {
                     ForEach(visibleFiles, id: \.self) { url in
-                        NavigationLink { FileEditorView(fileURL: url) } label: { fileRow(url) }
-                            .buttonStyle(.plain)
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) { deleteURL = url } label: { Label(L10n.delete, systemImage: "trash") }
+                        rowContent(url)
+                            .contextMenu {
+                                if state.workspace.isDirectory(url) {
+                                    Button { currentFolder = url; refreshToken += 1 } label: { Label("Открыть папку", systemImage: "folder") }
+                                }
+                                ShareLink(item: url) { Label("Поделиться", systemImage: "square.and.arrow.up") }
                                 Button { renamingURL = url; renameText = url.lastPathComponent } label: { Label(L10n.rename, systemImage: "pencil") }
-                                    .tint(Theme.accent)
+                                Button(role: .destructive) { deleteURL = url } label: { Label(L10n.delete, systemImage: "trash") }
                             }
                         Divider().background(Theme.border(scheme)).padding(.leading, 56)
                     }
@@ -156,9 +202,58 @@ struct WorkspaceView: View {
         .scrollIndicators(.hidden)
     }
 
+    private var breadcrumbs: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+                ForEach(pathSegments.indices, id: \.self) { index in
+                    let segment = pathSegments[index]
+                    Button {
+                        currentFolder = segment.url
+                        refreshToken += 1
+                    } label: {
+                        Text(index == 0 ? segment.title : segment.title)
+                            .font(.caption.weight(index == pathSegments.count - 1 ? .bold : .regular))
+                            .foregroundStyle(index == pathSegments.count - 1 ? Theme.accent : Theme.muted(scheme))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    if index < pathSegments.count - 1 {
+                        Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(Theme.muted(scheme))
+                    }
+                }
+                if currentFolder != nil {
+                    Button {
+                        currentFolder = (currentDirectory.deletingLastPathComponent().path == state.workspace.projectURL?.path)
+                            ? nil : currentDirectory.deletingLastPathComponent()
+                        refreshToken += 1
+                    } label: {
+                        Label("Вверх", systemImage: "arrow.up").font(.caption.weight(.semibold))
+                    }
+                    .padding(.leading, 8)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func rowContent(_ url: URL) -> some View {
+        if !isSearching, state.workspace.isDirectory(url) {
+            Button {
+                currentFolder = url
+                refreshToken += 1
+            } label: { fileRow(url) }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink { FileEditorView(fileURL: url) } label: { fileRow(url) }
+                .buttonStyle(.plain)
+        }
+    }
+
     private func fileRow(_ url: URL) -> some View {
         HStack(spacing: 11) {
-            Image(systemName: icon(for: url.pathExtension)).font(.system(size: 14, weight: .semibold))
+            Image(systemName: state.workspace.isDirectory(url) ? "folder.fill" : icon(for: url.pathExtension)).font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(color(for: url.pathExtension))
                 .frame(width: 34, height: 34).background(color(for: url.pathExtension).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
@@ -185,8 +280,9 @@ struct WorkspaceView: View {
                 .pickerStyle(.segmented)
                 Button(L10n.create) {
                     do {
-                        if newItemIsFolder { _ = try state.workspace.createFolder(named: newItemName) }
-                        else { _ = try state.workspace.createFile(named: newItemName) }
+                        if newItemIsFolder { _ = try state.workspace.createFolder(named: newItemName, in: currentDirectory) }
+                        else { _ = try state.workspace.createFile(named: newItemName, in: currentDirectory) }
+                        refreshToken += 1
                         showNewItem = false
                         newItemName = ""
                     } catch { state.workspace.errorMessage = error.localizedDescription }
@@ -253,6 +349,10 @@ struct FileEditorView: View {
                 }
                 Spacer(minLength: 0)
                 if isDirty { StatusDot(active: false) }
+                ShareLink(item: fileURL) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Поделиться файлом")
                 Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "pencil" : "eye") }
                     .accessibilityLabel(showPreview ? "Редактирование" : "Предпросмотр с подсветкой")
                 Button { showFind.toggle() } label: { Image(systemName: "magnifyingglass") }
