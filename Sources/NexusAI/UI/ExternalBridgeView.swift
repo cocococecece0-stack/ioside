@@ -72,7 +72,7 @@ struct ExternalBridgeView: View {
 
                 Panel {
                     SectionTitle(title: "Кадры экрана (ReplayKit)".uppercased())
-                    framesContent
+                    framesContent.id(framesRefresh)
                     Button("Обновить кадры") { framesRefresh += 1 }
                         .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                 }
@@ -93,7 +93,6 @@ struct ExternalBridgeView: View {
 
     @ViewBuilder
     private var framesContent: some View {
-        _ = framesRefresh
         if let frame = ScreenFrameReader.latestFrame() {
             if let image = frame.image {
                 Image(uiImage: image)
