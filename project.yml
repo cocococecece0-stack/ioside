@@ -19,6 +19,9 @@ targets:
         CODE_SIGNING_ALLOWED: NO
     info:
       path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: Nexus AI
   NexusAITests:
     type: bundle.unit-test
     platform: iOS
